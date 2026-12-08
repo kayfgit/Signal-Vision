@@ -313,9 +313,16 @@ private fun Hud(status: ScanStatus, visibleCount: Int, onRetry: () -> Unit, onAb
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val (text, color) = when (status) {
                     ScanStatus.Scanning -> "SCANNING OPENSTREETMAP…" to Neon.Yellow
+
                     ScanStatus.ZoomIn -> "ZOOM IN TO SCAN FOR CAMERAS" to Neon.TextDim
+
                     is ScanStatus.Error -> "SCAN FAILED · TAP TO RETRY" to Neon.Magenta
-                    ScanStatus.Idle -> "$visibleCount ${if (visibleCount == 1) "CAMERA" else "CAMERAS"} IN VIEW" to Neon.Green
+
+                    ScanStatus.Idle -> if (visibleCount == 0) {
+                        "NO CAMERAS MAPPED HERE YET" to Neon.TextDim
+                    } else {
+                        "$visibleCount ${if (visibleCount == 1) "CAMERA" else "CAMERAS"} IN VIEW" to Neon.Green
+                    }
                 }
                 if (status == ScanStatus.Scanning) {
                     CircularProgressIndicator(Modifier.size(10.dp), color = Neon.Yellow, strokeWidth = 1.5.dp)
@@ -329,6 +336,15 @@ private fun Hud(status: ScanStatus, visibleCount: Int, onRetry: () -> Unit, onAb
             if (status is ScanStatus.Error) {
                 Text(
                     status.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Neon.TextDim,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (status == ScanStatus.Idle && visibleCount == 0) {
+                Text(
+                    "OpenStreetMap volunteers haven't mapped cameras in this area. That doesn't mean there are none.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Neon.TextDim,
                     maxLines = 2,
