@@ -29,7 +29,7 @@ import kotlinx.serialization.json.long
  * Nothing is uploaded anywhere: the only network traffic is the Overpass bounding-box query.
  */
 class CameraRepository(
-    private val client: OverpassClient,
+    private val client: CameraFetcher,
     private val cacheFile: File?,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
@@ -52,7 +52,7 @@ class CameraRepository(
     /**
      * Makes sure cameras for [bbox] are loaded. Fetches only the missing or stale part.
      * @param force refetch even if the cells are fresh.
-     * @throws OverpassException when no server could answer.
+     * @throws CameraDataException when no server could answer.
      */
     suspend fun ensureLoaded(bbox: BBox, force: Boolean = false): LoadResult = mutex.withLock {
         restoreLocked()

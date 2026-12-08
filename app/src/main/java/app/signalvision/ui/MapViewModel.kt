@@ -9,12 +9,13 @@ import androidx.lifecycle.viewModelScope
 import app.signalvision.BuildConfig
 import app.signalvision.data.BBox
 import app.signalvision.data.Camera
+import app.signalvision.data.CameraDataException
+import app.signalvision.data.CameraFetcher
 import app.signalvision.data.CameraKind
 import app.signalvision.data.CameraRepository
 import app.signalvision.data.Geo
 import app.signalvision.data.LocationTracker
-import app.signalvision.data.OverpassClient
-import app.signalvision.data.OverpassException
+import app.signalvision.data.OverpassEndpoint
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -60,7 +61,7 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
         .build()
 
     private val repository = CameraRepository(
-        OverpassClient(http, userAgent = "SignalVision/${BuildConfig.VERSION_NAME} (Android; OSM camera map)"),
+        CameraFetcher(OverpassEndpoint.DEFAULT_URLS.map { OverpassEndpoint(http, it, USER_AGENT) }),
         File(app.filesDir, "camera_cache.json")
     )
 
@@ -144,7 +145,7 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: OverpassException) {
+        } catch (e: CameraDataException) {
             ScanStatus.Error(e.message ?: "Could not reach OpenStreetMap")
         } catch (e: Exception) {
             ScanStatus.Error("Scan failed: ${e.message ?: e.javaClass.simpleName}")
@@ -240,5 +241,6 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val MIN_SCAN_ZOOM = 12.5
+        private val USER_AGENT = "SignalVision/${BuildConfig.VERSION_NAME} (Android; OSM camera map)"
     }
 }
