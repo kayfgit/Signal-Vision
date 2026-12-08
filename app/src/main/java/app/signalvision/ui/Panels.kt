@@ -372,7 +372,8 @@ fun AboutDialog(onDismiss: () -> Unit) {
                 Text("Map tiles: OpenFreeMap, © OpenMapTiles, data © OpenStreetMap contributors.")
                 Text(
                     "Privacy: your location stays on this phone. The app only sends the map area you're viewing " +
-                        "to a public Overpass API server to look up cameras, and requests map tiles.",
+                        "to a public OpenStreetMap search service (QLever by the University of Freiburg, or an " +
+                        "Overpass API server) to look up cameras, and requests map tiles.",
                     color = Neon.TextDim
                 )
             }

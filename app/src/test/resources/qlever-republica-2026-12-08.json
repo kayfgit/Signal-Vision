@@ -1,0 +1,260 @@
+{
+ "head": {
+  "vars": [
+   "osm",
+   "lat",
+   "lon",
+   "key",
+   "value"
+  ]
+ },
+ "results": {
+  "bindings": [
+   {
+    "osm": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/node/10906017280"
+    },
+    "lat": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-23.54061539615"
+    },
+    "lon": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-46.63241943962"
+    },
+    "key": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/wiki/Key:highway"
+    },
+    "value": {
+     "type": "literal",
+     "value": "speed_camera"
+    }
+   },
+   {
+    "osm": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/node/10906017280"
+    },
+    "lat": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-23.54061539615"
+    },
+    "lon": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-46.63241943962"
+    },
+    "key": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/wiki/Key:maxspeed"
+    },
+    "value": {
+     "type": "literal",
+     "value": "40"
+    }
+   },
+   {
+    "osm": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/node/4395389111"
+    },
+    "lat": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-23.54066082606"
+    },
+    "lon": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-46.63817378379"
+    },
+    "key": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/wiki/Key:highway"
+    },
+    "value": {
+     "type": "literal",
+     "value": "speed_camera"
+    }
+   },
+   {
+    "osm": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/node/4395389111"
+    },
+    "lat": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-23.54066082606"
+    },
+    "lon": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-46.63817378379"
+    },
+    "key": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/wiki/Key:maxspeed"
+    },
+    "value": {
+     "type": "literal",
+     "value": "50"
+    }
+   },
+   {
+    "osm": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/node/4395389112"
+    },
+    "lat": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-23.54075839141"
+    },
+    "lon": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-46.63808996476"
+    },
+    "key": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/wiki/Key:highway"
+    },
+    "value": {
+     "type": "literal",
+     "value": "speed_camera"
+    }
+   },
+   {
+    "osm": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/node/4395389112"
+    },
+    "lat": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-23.54075839141"
+    },
+    "lon": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-46.63808996476"
+    },
+    "key": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/wiki/Key:maxspeed"
+    },
+    "value": {
+     "type": "literal",
+     "value": "50"
+    }
+   },
+   {
+    "osm": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/node/5446635517"
+    },
+    "lat": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-23.54045597235"
+    },
+    "lon": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-46.62924102194"
+    },
+    "key": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/wiki/Key:highway"
+    },
+    "value": {
+     "type": "literal",
+     "value": "speed_camera"
+    }
+   },
+   {
+    "osm": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/node/5446635517"
+    },
+    "lat": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-23.54045597235"
+    },
+    "lon": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-46.62924102194"
+    },
+    "key": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/wiki/Key:maxspeed"
+    },
+    "value": {
+     "type": "literal",
+     "value": "50"
+    }
+   },
+   {
+    "osm": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/node/5446635520"
+    },
+    "lat": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-23.54177696029"
+    },
+    "lon": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-46.62822815276"
+    },
+    "key": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/wiki/Key:highway"
+    },
+    "value": {
+     "type": "literal",
+     "value": "speed_camera"
+    }
+   },
+   {
+    "osm": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/node/5446635520"
+    },
+    "lat": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-23.54177696029"
+    },
+    "lon": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "-46.62822815276"
+    },
+    "key": {
+     "type": "uri",
+     "value": "https://www.openstreetmap.org/wiki/Key:maxspeed"
+    },
+    "value": {
+     "type": "literal",
+     "value": "50"
+    }
+   }
+  ]
+ },
+ "meta": {
+  "query-time-ms": 1094,
+  "result-size-total": 10,
+  "warnings": []
+ }
+}
