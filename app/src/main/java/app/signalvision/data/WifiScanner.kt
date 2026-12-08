@@ -1,0 +1,125 @@
+package app.signalvision.data
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.net.wifi.ScanResult
+import android.net.wifi.WifiManager
+import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
+import app.signalvision.signals.Observation
+import app.signalvision.signals.SignalKind
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * Lists the Wi-Fi networks (access points) around the phone. Android allows apps about 4 scans every
+ * 2 minutes, so this scans at most every [intervalMs] and also uses results other apps triggered.
+ * It only reads what networks broadcast; it never joins anything.
+ */
+class WifiScanner(context: Context, private val onResults: (List<Observation>) -> Unit) {
+
+    enum class State { IDLE, SCANNING, THROTTLED, WIFI_OFF, LOCATION_OFF, NO_PERMISSION, UNSUPPORTED }
+
+    private val app = context.applicationContext
+    private val wifi: WifiManager? = app.getSystemService(WifiManager::class.java)
+    private val location: LocationManager? = app.getSystemService(LocationManager::class.java)
+
+    private val _state = MutableStateFlow(State.IDLE)
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    /** When the last scan request was accepted (ms since boot), or 0. */
+    private val _lastScanAt = MutableStateFlow(0L)
+    val lastScanAt: StateFlow<Long> = _lastScanAt.asStateFlow()
+
+    private var job: Job? = null
+    private var registered = false
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = deliver()
+    }
+
+    fun start(scope: CoroutineScope, intervalMs: () -> Long) {
+        stop()
+        if (wifi == null) {
+            _state.value = State.UNSUPPORTED
+            return
+        }
+        ContextCompat.registerReceiver(
+            app,
+            receiver,
+            IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        registered = true
+        job = scope.launch {
+            deliver() // cached results from earlier scans are free
+            while (isActive) {
+                requestScan()
+                delay(intervalMs())
+            }
+        }
+    }
+
+    fun stop() {
+        job?.cancel()
+        job = null
+        if (registered) {
+            runCatching { app.unregisterReceiver(receiver) }
+            registered = false
+        }
+        _state.value = State.IDLE
+    }
+
+    /** Asks for a fresh scan now (e.g. when the finder starts). */
+    fun scanNow() = requestScan()
+
+    private fun hasPermission() =
+        ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    @Suppress("DEPRECATION")
+    private fun requestScan() {
+        val w = wifi ?: return
+        _state.value = when {
+            !hasPermission() -> State.NO_PERMISSION
+
+            location != null && !LocationManagerCompat.isLocationEnabled(location) -> State.LOCATION_OFF
+
+            !w.isWifiEnabled && !w.isScanAlwaysAvailable -> State.WIFI_OFF
+
+            // startScan is deprecated with no replacement for apps; it returns false when throttled.
+            w.startScan() -> State.SCANNING.also { _lastScanAt.value = android.os.SystemClock.elapsedRealtime() }
+
+            else -> State.THROTTLED
+        }
+    }
+
+    @SuppressLint("MissingPermission") // checked in hasPermission()
+    private fun deliver() {
+        val w = wifi ?: return
+        if (!hasPermission()) return
+        val results = runCatching { w.scanResults }.getOrNull() ?: return
+        onResults(results.map(::toObservation))
+    }
+
+    @Suppress("DEPRECATION") // ScanResult.SSID: the replacement (wifiSsid) needs API 33
+    private fun toObservation(r: ScanResult) = Observation(
+        kind = SignalKind.WIFI,
+        address = r.BSSID.orEmpty(),
+        name = r.SSID?.takeIf { it.isNotBlank() && it != "<unknown ssid>" },
+        rssi = r.level,
+        timeMs = r.timestamp / 1000, // microseconds since boot
+        frequencyMhz = r.frequency
+    )
+}
