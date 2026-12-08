@@ -1,6 +1,10 @@
 package app.signalvision.data
 
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 class CameraDataException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
@@ -18,7 +22,13 @@ interface CameraSource {
 }
 
 /** A failed request, with how long the source should be left alone afterwards. */
-class SourceFailure(message: String, val pauseMs: Long, val retrySameServer: Boolean = false) : IOException(message) {
+class SourceFailure(
+    message: String,
+    val pauseMs: Long,
+    val retrySameServer: Boolean = false,
+    /** The server asked us to back off (rate limit / refusal): even a manual retry must wait. */
+    val serverAskedToWait: Boolean = false
+) : IOException(message) {
     companion object {
         const val SERVER_ERROR_PAUSE_MS = 30_000L
         const val NETWORK_PAUSE_MS = 30_000L
@@ -28,8 +38,8 @@ class SourceFailure(message: String, val pauseMs: Long, val retrySameServer: Boo
         fun forHttpStatus(code: Int, retryAfter: String?): SourceFailure {
             val retryAfterMs = retryAfter?.trim()?.toLongOrNull()?.takeIf { it in 1..3600 }?.times(1000)
             return when (code) {
-                429 -> SourceFailure("rate limited (HTTP 429)", retryAfterMs ?: RATE_LIMIT_PAUSE_MS)
-                403, 406 -> SourceFailure("refused this app (HTTP $code)", REFUSED_PAUSE_MS)
+                429 -> SourceFailure("rate limited (HTTP 429)", retryAfterMs ?: RATE_LIMIT_PAUSE_MS, serverAskedToWait = true)
+                403, 406 -> SourceFailure("refused this app (HTTP $code)", REFUSED_PAUSE_MS, serverAskedToWait = true)
                 504 -> SourceFailure("server busy (HTTP 504)", retryAfterMs ?: SERVER_ERROR_PAUSE_MS)
                 in 500..599 -> SourceFailure("server error (HTTP $code)", retryAfterMs ?: SERVER_ERROR_PAUSE_MS)
                 else -> SourceFailure("HTTP $code", SERVER_ERROR_PAUSE_MS)
@@ -48,15 +58,36 @@ class SourceFailure(message: String, val pauseMs: Long, val retrySameServer: Boo
  * - a server-side error (an error page instead of data) gets one immediate retry on the same
  *   source, because load-balanced instances may route the retry to a healthy worker.
  */
-class CameraFetcher(private val sources: List<CameraSource>, private val clock: () -> Long = System::currentTimeMillis) {
-    private val pausedUntil = HashMap<String, Long>()
+class CameraFetcher(
+    private val sources: List<CameraSource>,
+    private val sourceTimeLimitMs: Long = SOURCE_TIME_LIMIT_MS,
+    private val clock: () -> Long = System::currentTimeMillis
+) {
+    private class Pause(val until: Long, val reason: String, val serverAskedToWait: Boolean)
 
-    suspend fun fetch(bbox: BBox): List<Camera> {
+    private val pauses = HashMap<String, Pause>()
+
+    /**
+     * @param manual the user tapped retry: sources paused after ordinary errors are asked again,
+     *   but a source that rate-limited or refused us still gets its full pause.
+     */
+    suspend fun fetch(bbox: BBox, manual: Boolean = false): List<Camera> {
         val now = clock()
-        val available = synchronized(pausedUntil) { sources.filter { (pausedUntil[it.name] ?: 0L) <= now } }
+        val available = synchronized(pauses) {
+            sources.filter { src ->
+                val p = pauses[src.name]
+                p == null || p.until <= now || (manual && !p.serverAskedToWait)
+            }
+        }
         if (available.isEmpty()) {
-            val wait = synchronized(pausedUntil) { sources.minOf { pausedUntil[it.name] ?: 0L } } - now
-            throw CameraDataException("All map data servers are paused after errors. Try again in ${formatWait(wait)}.")
+            val (wait, reasons) = synchronized(pauses) {
+                sources.minOf { pauses[it.name]?.until ?: 0L } - now to
+                    sources.mapNotNull { src -> pauses[src.name]?.let { "${src.name}: ${it.reason}" } }
+            }
+            throw CameraDataException(
+                (listOf("All map data servers are paused after errors. Try again in ${formatWait(wait)}.") + reasons)
+                    .joinToString("\n")
+            )
         }
 
         val failures = mutableListOf<String>()
@@ -65,7 +96,10 @@ class CameraFetcher(private val sources: List<CameraSource>, private val clock: 
             while (true) {
                 attempt++
                 val failure = try {
-                    return source.fetch(bbox)
+                    // Real time (Dispatchers.IO), whatever clock the caller's coroutine runs on.
+                    return withContext(Dispatchers.IO) { withTimeout(sourceTimeLimitMs) { source.fetch(bbox) } }
+                } catch (e: TimeoutCancellationException) {
+                    SourceFailure("no answer within ${sourceTimeLimitMs / 1000} s", SourceFailure.NETWORK_PAUSE_MS)
                 } catch (e: SourceFailure) {
                     e
                 } catch (e: CameraDataException) {
@@ -75,12 +109,17 @@ class CameraFetcher(private val sources: List<CameraSource>, private val clock: 
                     SourceFailure(e.message ?: e.javaClass.simpleName, SourceFailure.NETWORK_PAUSE_MS)
                 }
                 if (failure.retrySameServer && attempt == 1) continue
-                synchronized(pausedUntil) { pausedUntil[source.name] = clock() + failure.pauseMs }
-                failures += "${source.name}: ${failure.message}"
+                val reason = failure.message ?: "failed"
+                synchronized(pauses) { pauses[source.name] = Pause(clock() + failure.pauseMs, reason, failure.serverAskedToWait) }
+                failures += "${source.name}: $reason"
                 break
             }
         }
         throw CameraDataException(failures.joinToString("\n"))
+    }
+
+    companion object {
+        const val SOURCE_TIME_LIMIT_MS = 35_000L
     }
 
     private fun formatWait(ms: Long): String {

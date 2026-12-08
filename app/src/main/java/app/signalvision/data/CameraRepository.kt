@@ -51,7 +51,7 @@ class CameraRepository(
 
     /**
      * Makes sure cameras for [bbox] are loaded. Fetches only the missing or stale part.
-     * @param force refetch even if the cells are fresh.
+     * @param force refetch even if the cells are fresh (the user tapped retry/rescan).
      * @throws CameraDataException when no server could answer.
      */
     suspend fun ensureLoaded(bbox: BBox, force: Boolean = false): LoadResult = mutex.withLock {
@@ -73,7 +73,7 @@ class CameraRepository(
             missing.maxOf { lonIndex(it) }
         )
         val box = range.bbox()
-        val fresh = client.fetch(box)
+        val fresh = client.fetch(box, manual = force)
 
         val updated = HashMap(_cameras.value)
         updated.values.removeAll { box.contains(it.lat, it.lon) }
