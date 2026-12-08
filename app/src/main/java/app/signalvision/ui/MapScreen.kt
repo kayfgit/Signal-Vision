@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.CenterFocusWeak
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationSearching
@@ -73,7 +74,7 @@ import app.signalvision.ui.theme.Neon
 import kotlinx.coroutines.launch
 
 @Composable
-fun MapScreen(vm: MapViewModel) {
+fun MapScreen(vm: MapViewModel, onOpenDetector: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -218,6 +219,7 @@ fun MapScreen(vm: MapViewModel) {
         ) {
             AnimatedVisibility(visible = selected == null) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.End) {
+                    HudFab(onClick = onOpenDetector) { Icon(Icons.Filled.CenterFocusWeak, "Scan for IR lights and lenses") }
                     HudFab(onClick = { showLayers = true }) { Icon(Icons.Filled.Layers, "Layers") }
                     HudFab(onClick = { showNearby = true }) { Icon(Icons.AutoMirrored.Filled.List, "Nearby cameras") }
                     HudFab(onClick = vm::refresh) { Icon(Icons.Filled.Refresh, "Rescan this area") }

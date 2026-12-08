@@ -54,7 +54,11 @@ class SpotTracker(val mode: ScanMode) {
             history.addLast(seen)
             if (history.size > WINDOW) history.removeFirst()
             age++
-            if (seen) missed = 0 else if (countMiss) missed++
+            if (seen) {
+                missed = 0
+            } else if (countMiss) {
+                missed++
+            }
         }
 
         val hits: Int get() = history.count { it }
