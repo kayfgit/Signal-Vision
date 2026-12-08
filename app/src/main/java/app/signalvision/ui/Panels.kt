@@ -361,8 +361,9 @@ fun AboutDialog(onDismiss: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "A map of the surveillance cameras around you, plus a scanner that looks for the infrared " +
-                        "lights and lens reflections of hidden cameras, so you know where you're being watched."
+                    "A map of the surveillance cameras around you, plus scanners that look for hidden cameras: " +
+                        "their infrared lights and lens reflections, and the Wi-Fi networks and Bluetooth signals " +
+                        "they broadcast. So you know where you're being watched."
                 )
                 Text(
                     "Shows where cameras are. Never connects to them, views their feeds or logs in to anything.",
@@ -377,7 +378,9 @@ fun AboutDialog(onDismiss: () -> Unit) {
                     "Privacy: your location stays on this phone. The app only sends the map area you're viewing " +
                         "to a public OpenStreetMap search service (QLever by the University of Freiburg, or an " +
                         "Overpass API server) to look up cameras, and requests map tiles. The scanner analyses the " +
-                        "camera picture on the phone and never records or uploads it.",
+                        "camera picture on the phone and never records or uploads it. The signal scan only listens to " +
+                        "Wi-Fi and Bluetooth signals that devices broadcast openly, never connects to them, and keeps " +
+                        "the list in memory on the phone.",
                     color = Neon.TextDim
                 )
             }

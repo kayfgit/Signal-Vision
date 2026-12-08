@@ -1,9 +1,10 @@
-# Testing the scanner on a real phone
+# Testing the scanners on a real phone
 
 **TL;DR**
-- The scanner's maths is tested automatically, but the real camera, flashlight and screen can only be checked on a phone.
+- The scanners' maths is tested automatically, but the real camera, flashlight, Wi-Fi and Bluetooth can only be checked on a phone.
 - This is a checklist for the next time the phone is connected to the PC: install, run the tests below, and note what happens.
-- The most useful things to report: does the TV-remote test light up, do the marks sit exactly on the lights, and does blink mode ignore lamps.
+- Camera scanner: does the TV-remote test light up, do the marks sit on the lights, does blink mode ignore lamps. Known issue: too many reflections get marked.
+- Signal scan: do your own router and devices show up, does anything get flagged by mistake, and does the hot/cold finder lead you to a device.
 
 ---
 
@@ -13,11 +14,15 @@
 # Phone: Settings › Developer options › Wireless debugging › Pair device with pairing code
 adb pair <phone-ip>:<pairing-port>        # enter the 6-digit code
 adb connect <phone-ip>:<debug-port>
-adb install -r dist/SignalVision-0.2.0.apk   # or app/build/outputs/apk/release/app-release.apk
+adb install -r dist/SignalVision-0.3.0.apk   # or app/build/outputs/apk/release/app-release.apk
 adb logcat -c && adb logcat '*:W' AndroidRuntime:E CameraX:D > scanner-log.txt   # keep running while testing
 ```
 
-## Checklist
+## Camera scanner checklist
+
+**Known issue (first phone test, 0.2.0):** almost every reflective surface was marked, with a very high count of
+"possible cameras". When testing, note which mode was on (IR / blink / steady), the sensitivity, and what kind of
+surfaces got marked. A screenshot with the raw-spot view on helps most.
 
 Open the app, tap the target button (top of the map's button column), allow camera access.
 
@@ -38,6 +43,23 @@ Open the app, tap the target button (top of the map's button column), allow came
 | 13 | Back button / system back / leave the app while scanning | Returns to the map at the same position; **the flashlight turns off** |
 | 14 | A real security camera at night (IR ring visible to the eye as faint red, or not at all) | Purple/white dots marked `IR` |
 
+## Signal scan checklist
+
+Tap the radar button on the map. Allow location and "Nearby devices".
+
+| # | Test | Expected |
+| --- | --- | --- |
+| S1 | First open | Permission prompts; then the header counts Wi-Fi networks and Bluetooth devices within a few seconds |
+| S2 | Tap EVERYTHING | Your own router (by name) and nearby Bluetooth devices (watch, earbuds, TV) listed, strongest first |
+| S3 | Turn Bluetooth off, then location off | A yellow banner for each with a TURN ON button that opens the right settings page |
+| S4 | LIKELY CAMERAS filter at home | Ideally empty, unless you own a camera or smart device. Anything flagged by mistake: note the name and vendor shown |
+| S5 | If you have a camera (or a Tapo/EZVIZ/Xiaomi one in setup mode, or a phone hotspot named "IPCAM-1234" as a fake) | Shows as LIKELY with a reason |
+| S6 | **Bluetooth finder**: tap your watch/earbuds, have someone hide them, walk around | Ticks speed up and the gauge rises as you get closer; WARMER/COLDER follow within a few seconds |
+| S7 | **Wi-Fi finder**: tap your router, walk away and back | Updates every 5–30 s; the throttling banner appears after a few scans unless "Wi-Fi scan throttling" is off in Developer options |
+| S8 | Turn the tracked device off | After ~8 s (Bluetooth) the finder says SIGNAL LOST |
+| S9 | Leave the screen, and lock the phone while on it | Scanning stops (battery); it resumes when you come back |
+| S10 | Sound toggle in the finder | Beeps follow the ticks |
+
 ## What to send back
 
 - Phone model and Android version.
@@ -53,6 +75,9 @@ Open the app, tap the target button (top of the map's button column), allow came
 | Frames needed to confirm (`MIN_AGE`, `WINDOW`), confirm/keep confidence | `detect/SpotTracker.kt` |
 | Blink length and settle time after each flashlight switch | `detect/TorchClock.kt` (`BLINK_MS`, `SETTLE_MS`) |
 | Exposure in lens modes (currently the lowest the camera allows) | `ui/detect/DetectViewModel.kt` (`applyMode`) |
+| Camera name rules, vendor categories | `signals/CameraHeuristics.kt`, `tools/gen_vendors.py` (then regenerate `vendors.tsv`) |
+| Finder smoothing, trend windows, distance model | `signals/SignalStore.kt`, `signals/Finder.kt` |
+| Wi-Fi scan interval (normal / while tracking) | `ui/signals/SignalsViewModel.kt` |
 
 ## Known risks to watch for
 
@@ -60,3 +85,6 @@ Open the app, tap the target button (top of the map's button column), allow came
 - **Auto-exposure pumping** in blink mode: the picture may brighten and darken with the flashlight. Spots that are lit in both phases are filtered out, but heavy pumping can hide faint glints. Fix: try Lens · steady, or lock exposure.
 - **Mark offset**: the preview and the analysed frames are both 4:3, but a phone could pick different crops. Test 5 shows it.
 - **IR filters**: many recent back cameras block most 850 nm light. That's why the selfie camera is suggested. 940 nm "invisible" illuminators are hard to see on any phone.
+- **Bluetooth names**: many devices only send their name in a "scan response"; with some phones names appear late or never.
+- **Random Bluetooth addresses**: most phones, watches and earbuds change their address every ~15 minutes, so the same device can show up twice for a while.
+- **Wi-Fi throttling**: with throttling on, the Wi-Fi finder only gets ~4 readings per 2 minutes, too few to be useful. That's an Android limit.
