@@ -4,6 +4,29 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-08
+
+**TL;DR**
+- Scans still failed in 0.1.1: both public Overpass servers were refusing or erroring, and the screen ended up saying only "paused".
+- The app now gets camera data first from QLever, a fast OpenStreetMap search service run by the University of Freiburg, on infrastructure separate from Overpass. In testing it answered in about 2 seconds.
+- Overpass is still used as a backup. Errors stay readable, tapping retry works again, and a server that never answers is dropped after 35 seconds.
+- OpenStreetMap has few security cameras mapped in São Paulo (4 in the city centre, next to 334 speed cameras), so expect a sparse map there.
+
+### Added
+- QLever (`https://qlever.dev/api/osm-planet`) as the first camera data source: one SPARQL query per
+  area, finding cameras by bounding box first and joining tags afterwards (~1 s server time for central São Paulo).
+  The data is a weekly copy of OSM.
+
+### Fixed
+- Once every server was paused, the message replaced the real reasons. It now keeps each server's last failure.
+- Tapping retry did nothing while servers were paused. A manual retry now asks again servers that were
+  paused after ordinary errors, but still respects rate limits (429) and refusals (403/406).
+- "Loads forever": each server now gets at most 35 s (real time, plus an HTTP call timeout).
+
+### Changed
+- Internals: server failover now lives in `CameraFetcher`, with Overpass and QLever as interchangeable `CameraSource`s.
+- The top bar says "Scanning for cameras…" (it's no longer always OpenStreetMap's Overpass).
+
 ## [0.1.1] - 2026-12-08
 
 **TL;DR**

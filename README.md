@@ -8,11 +8,12 @@
 
 ---
 
-## Features (v0.1.0)
+## Features (v0.1.2)
 
 - **Camera map**: MapLibre with free [OpenFreeMap](https://openfreemap.org) vector tiles (no API key). Dark, Streets and Light styles.
-- **OpenStreetMap cameras**: `man_made=surveillance` and `highway=speed_camera` from the Overpass API,
-  loaded for the visible area once you zoom in (zoom ≥ 12.5).
+- **OpenStreetMap cameras**: `man_made=surveillance` and `highway=speed_camera`, loaded for the visible area
+  once you zoom in (zoom ≥ 12.5). The data comes first from [QLever](https://qlever.dev/osm-planet), with the
+  public Overpass API servers as a backup.
 - **Kinds, colour-coded and filterable**: fixed, dome, PTZ, ALPR (license-plate readers), speed/traffic, guard posts, unknown.
 - **View cones** from `camera:direction` / `direction`, shown when zoomed in.
 - **Details card**: distance and direction from you, facing, public/outdoor/indoor, operator, raw tags, link to OSM.
@@ -50,7 +51,9 @@ To run on an x86 emulator, add `"x86_64"` to `abiFilters` in `app/build.gradle.k
 | Piece | Where |
 | --- | --- |
 | OSM tag interpretation (kind, directions, compass points, ranges) | `app/src/main/java/app/signalvision/data/TagParser.kt` |
-| Overpass query, JSON parsing, fallback across 3 public servers | `data/OverpassClient.kt` |
+| Trying data sources in turn, pausing failing ones, error messages | `data/CameraFetcher.kt` |
+| QLever SPARQL query and parsing (first source) | `data/QLeverEndpoint.kt` |
+| Overpass query and parsing (backup sources) | `data/OverpassEndpoint.kt` |
 | Grid-cell cache (0.02° cells, 7-day refresh, JSON file on device) | `data/CameraRepository.kt` |
 | Location (plain `LocationManager`, no Play Services) | `data/LocationTracker.kt` |
 | Map layers: clusters, glow points, cones, selection, location puck | `ui/map/CameraMapController.kt` |
@@ -63,8 +66,8 @@ Gradle 9.9 / AGP 9.5. Native Kotlin was chosen because later steps need low-leve
 ## Privacy and legal
 
 - **Show where cameras are, never access them.** No feeds, no logins, no exploiting anything.
-- Your location never leaves the phone. Network traffic is only map tiles and the Overpass query,
-  which contains the bounding box of the map area you're viewing.
+- Your location never leaves the phone. Network traffic is only map tiles and the camera lookup
+  (QLever or Overpass), which contains the bounding box of the map area you're viewing.
 - Cached data stays on the device and is excluded from cloud backup and device transfer.
 - Camera data © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/).
   Tiles © OpenFreeMap / OpenMapTiles. Please respect the
