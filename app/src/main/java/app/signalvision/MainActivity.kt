@@ -15,11 +15,16 @@ import app.signalvision.ui.MapScreen
 import app.signalvision.ui.MapViewModel
 import app.signalvision.ui.detect.DetectScreen
 import app.signalvision.ui.detect.DetectViewModel
+import app.signalvision.ui.signals.SignalsScreen
+import app.signalvision.ui.signals.SignalsViewModel
 import app.signalvision.ui.theme.SignalVisionTheme
 
 class MainActivity : ComponentActivity() {
     private val vm: MapViewModel by viewModels()
     private val detectVm: DetectViewModel by viewModels()
+    private val signalsVm: SignalsViewModel by viewModels()
+
+    private enum class Screen { MAP, DETECT, SIGNALS }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -29,11 +34,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             SignalVisionTheme {
-                var detecting by rememberSaveable { mutableStateOf(false) }
-                if (detecting) {
-                    DetectScreen(detectVm, onBack = { detecting = false })
-                } else {
-                    MapScreen(vm, onOpenDetector = { detecting = true })
+                var screen by rememberSaveable { mutableStateOf(Screen.MAP) }
+                when (screen) {
+                    Screen.MAP -> MapScreen(vm, onOpenDetector = { screen = Screen.DETECT }, onOpenSignals = { screen = Screen.SIGNALS })
+                    Screen.DETECT -> DetectScreen(detectVm, onBack = { screen = Screen.MAP })
+                    Screen.SIGNALS -> SignalsScreen(signalsVm, onBack = { screen = Screen.MAP })
                 }
             }
         }
