@@ -4,6 +4,30 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-08
+
+**TL;DR**
+- Camera scans failed in central São Paulo, and the error only showed the last of three map-data servers.
+- Testing found that the third server shut down in March 2026, the backup has a broken worker that returns errors, and the main server is rejecting some apps.
+- The app now retries more carefully, waits before asking a failing server again, and shows why each server failed.
+- An area with no mapped cameras now says so plainly, instead of just showing "0".
+
+### Fixed
+- The error message lists every server's failure (e.g. `refused this app (HTTP 406)`,
+  `server error: runtime error: …`), not only the last one.
+- The HTML error pages Overpass returns with HTTP 200 now show the server's actual error text.
+- Removed `maps.mail.ru` (VK Maps Overpass), which has been suspended since March 2026 and no longer resolves.
+- A server-side error gets one immediate retry on the same server, since load-balanced instances like
+  `overpass.private.coffee` may route the retry to a healthy worker.
+- No more hammering: a failing server is paused before it's asked again (30 s after errors, 90 s or
+  `Retry-After` when rate limited, 30 min when it refuses the app). When every server is paused,
+  scans make no requests and say when to try again. Before, every pan after a failure re-queried all servers.
+- Requests now send an `Accept: application/json` header next to the User-Agent.
+
+### Changed
+- An empty area reads "No cameras mapped here yet", with a note that OSM coverage depends on volunteers.
+- Error text in the top bar can use up to 4 lines (one per server).
+
 ## [0.1.0] - 2026-12-08
 
 **TL;DR**
