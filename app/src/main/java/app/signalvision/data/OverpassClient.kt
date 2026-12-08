@@ -24,59 +24,102 @@ class OverpassException(message: String, cause: Throwable? = null) : IOException
 
 /**
  * Fetches surveillance points from the OpenStreetMap Overpass API.
- * Tries each public endpoint in turn, so one busy or rate-limited server doesn't break the app.
+ *
+ * Public Overpass servers are shared and overloaded, so this client is deliberately polite:
+ * - it tries each server in turn and reports every server's failure, not just the last one;
+ * - a server that failed is paused (longer for "rate limited" or "refused") and skipped until
+ *   the pause ends, so panning the map after an error doesn't hammer anyone;
+ * - a server-side error (HTML error page / runtime error) gets one immediate retry on the same
+ *   server, because load-balanced instances may route the retry to a healthy worker.
  */
 class OverpassClient(
     private val http: OkHttpClient,
     private val endpoints: List<String> = DEFAULT_ENDPOINTS,
-    private val userAgent: String = "SignalVision-Android"
+    private val userAgent: String = "SignalVision-Android",
+    private val clock: () -> Long = System::currentTimeMillis
 ) {
+    private val pausedUntil = HashMap<String, Long>()
 
     suspend fun fetch(bbox: BBox): List<Camera> {
         val query = buildQuery(bbox)
-        var lastError: Throwable? = null
-        for (endpoint in endpoints) {
-            try {
-                return parse(post(endpoint, query))
-            } catch (e: OverpassException) {
-                lastError = e
-            } catch (e: IOException) {
-                lastError = e
+        val now = clock()
+        val available = synchronized(pausedUntil) { endpoints.filter { (pausedUntil[it] ?: 0L) <= now } }
+        if (available.isEmpty()) {
+            val wait = synchronized(pausedUntil) { endpoints.minOf { pausedUntil[it] ?: 0L } } - now
+            throw OverpassException("All map data servers are paused after errors. Try again in ${formatWait(wait)}.")
+        }
+
+        val failures = mutableListOf<String>()
+        for (endpoint in available) {
+            var attempt = 0
+            while (true) {
+                attempt++
+                val failure = try {
+                    return parse(post(endpoint, query))
+                } catch (e: ServerFailure) {
+                    e
+                } catch (e: OverpassException) {
+                    // Valid HTTP 200 but an error page / runtime error: the server itself is unwell.
+                    ServerFailure(e.message ?: "server error", SERVER_ERROR_PAUSE_MS, retrySameServer = true)
+                } catch (e: IOException) {
+                    ServerFailure(e.message ?: e.javaClass.simpleName, NETWORK_PAUSE_MS, retrySameServer = false)
+                }
+                if (failure.retrySameServer && attempt == 1) continue
+                synchronized(pausedUntil) { pausedUntil[endpoint] = clock() + failure.pauseMs }
+                failures += "${hostOf(endpoint)}: ${failure.message}"
+                break
             }
         }
-        throw OverpassException(
-            lastError?.message ?: "No Overpass server answered",
-            lastError
-        )
+        throw OverpassException(failures.joinToString("\n"))
     }
+
+    private class ServerFailure(message: String, val pauseMs: Long, val retrySameServer: Boolean) : IOException(message)
 
     private suspend fun post(endpoint: String, query: String): String {
         val request = Request.Builder()
             .url(endpoint)
             .header("User-Agent", userAgent)
+            .header("Accept", "application/json, text/plain;q=0.5, */*;q=0.1")
             .post(FormBody.Builder().add("data", query).build())
             .build()
         val response = http.newCall(request).await()
         response.use { r ->
             val body = r.body.string()
-            if (!r.isSuccessful) {
-                val reason = when (r.code) {
-                    429 -> "rate limited"
-                    504 -> "server busy"
-                    else -> "HTTP ${r.code}"
-                }
-                throw OverpassException("${hostOf(endpoint)}: $reason")
-            }
+            if (!r.isSuccessful) throw failureFor(r.code, r.header("Retry-After"))
             return body
+        }
+    }
+
+    private fun failureFor(code: Int, retryAfter: String?): ServerFailure {
+        val retryAfterMs = retryAfter?.trim()?.toLongOrNull()?.takeIf { it in 1..3600 }?.times(1000)
+        return when (code) {
+            429 -> ServerFailure("rate limited (HTTP 429)", retryAfterMs ?: RATE_LIMIT_PAUSE_MS, false)
+
+            403, 406 -> ServerFailure("refused this app (HTTP $code)", REFUSED_PAUSE_MS, false)
+
+            in 500..599 -> ServerFailure(
+                if (code == 504) "server busy (HTTP 504)" else "server error (HTTP $code)",
+                retryAfterMs ?: SERVER_ERROR_PAUSE_MS,
+                false
+            )
+
+            else -> ServerFailure("HTTP $code", SERVER_ERROR_PAUSE_MS, false)
         }
     }
 
     companion object {
         val DEFAULT_ENDPOINTS = listOf(
             "https://overpass-api.de/api/interpreter",
-            "https://overpass.private.coffee/api/interpreter",
-            "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+            "https://overpass.private.coffee/api/interpreter"
+            // maps.mail.ru (VK Maps) was suspended in March 2026 and no longer resolves.
         )
+
+        const val SERVER_ERROR_PAUSE_MS = 30_000L
+        const val NETWORK_PAUSE_MS = 30_000L
+        const val RATE_LIMIT_PAUSE_MS = 90_000L
+        const val REFUSED_PAUSE_MS = 30 * 60_000L
+
+        private val htmlError = Regex("""Error</strong>:\s*([^<]+)""")
 
         private val json = Json { ignoreUnknownKeys = true }
 
@@ -98,7 +141,8 @@ class OverpassClient(
             val root = try {
                 json.parseToJsonElement(body).jsonObject
             } catch (e: Exception) {
-                throw OverpassException("Unexpected response from Overpass", e)
+                val serverError = htmlError.find(body)?.groupValues?.get(1)?.trim()
+                throw OverpassException(serverError?.let { "server error: $it" } ?: "unexpected response (not JSON)", e)
             }
             root["remark"]?.jsonPrimitive?.contentOrNull?.let { remark ->
                 // Overpass reports timeouts / memory errors here with HTTP 200 and partial data.
@@ -121,6 +165,11 @@ class OverpassClient(
         }
 
         private fun hostOf(url: String) = url.substringAfter("://").substringBefore('/')
+
+        private fun formatWait(ms: Long): String {
+            val s = ((ms + 999) / 1000).coerceAtLeast(1)
+            return if (s < 90) "$s s" else "${(s + 59) / 60} min"
+        }
     }
 }
 

@@ -76,6 +76,107 @@ class OverpassClientTest {
         assertTrue(req.body!!.utf8().startsWith("data="))
     }
 
+    // ---- Reliability bugs found on-device (v0.1.0): see CHANGELOG 0.1.1 ----
+
+    private val htmlRuntimeError = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <html><head><title>OSM3S Response</title></head><body>
+        <p>The data included in this document is from www.openstreetmap.org.</p>
+        <p><strong style="color:#FF0000">Error</strong>: runtime error: open64: 2 No such file or directory /opt/osm/db//osm3s_osm_base Unix_Socket::7 </p>
+        </body></html>
+    """.trimIndent()
+
+    private var now = 0L
+    private fun client(vararg servers: MockWebServer) = OverpassClient(
+        OkHttpClient(),
+        servers.map { it.url("/api/interpreter").toString() },
+        clock = { now }
+    )
+    private val box = BBox(-23.6, -46.7, -23.5, -46.6)
+
+    @Test fun errorMessageNamesEveryServersFailure() = runTest {
+        a.enqueue(MockResponse.Builder().code(406).build())
+        b.enqueue(MockResponse.Builder().code(500).build())
+        try {
+            client(a, b).fetch(box)
+            fail("expected OverpassException")
+        } catch (e: OverpassException) {
+            assertTrue(e.message, e.message!!.contains("406"))
+            assertTrue(e.message, e.message!!.contains("500"))
+        }
+    }
+
+    @Test fun htmlErrorPageExplainsTheServerError() {
+        try {
+            OverpassClient.parse(htmlRuntimeError)
+            fail("expected OverpassException")
+        } catch (e: OverpassException) {
+            assertTrue(e.message, e.message!!.contains("runtime error: open64"))
+        }
+    }
+
+    @Test fun serverSideErrorIsRetriedOnceOnTheSameServer() = runTest {
+        // Load-balanced instances (e.g. private.coffee workers h1/h3): another worker may be healthy.
+        a.enqueue(MockResponse.Builder().code(200).body(htmlRuntimeError).build())
+        a.enqueue(MockResponse.Builder().code(200).body(sample).build())
+        assertEquals(3, client(a).fetch(box).size)
+        assertEquals(2, a.requestCount)
+    }
+
+    @Test fun rateLimitedServerIsSkippedUntilItsCooldownEnds() = runTest {
+        val c = client(a, b)
+        a.enqueue(MockResponse.Builder().code(429).addHeader("Retry-After", "120").build())
+        repeat(3) { b.enqueue(MockResponse.Builder().code(200).body(sample).build()) }
+        c.fetch(box)
+        now += 60_000
+        c.fetch(box)
+        assertEquals("rate-limited server must not be asked again during its cooldown", 1, a.requestCount)
+        assertEquals(2, b.requestCount)
+        now += 61_000
+        a.enqueue(MockResponse.Builder().code(200).body(sample).build())
+        c.fetch(box)
+        assertEquals(2, a.requestCount)
+    }
+
+    @Test fun refusedServerIsPausedForLong() = runTest {
+        val c = client(a, b)
+        a.enqueue(MockResponse.Builder().code(406).build())
+        repeat(2) { b.enqueue(MockResponse.Builder().code(200).body(sample).build()) }
+        c.fetch(box)
+        now += 10 * 60_000
+        c.fetch(box)
+        assertEquals(1, a.requestCount)
+    }
+
+    @Test fun whenEveryServerIsPausedNoRequestIsSent() = runTest {
+        val c = client(a)
+        a.enqueue(MockResponse.Builder().code(429).build())
+        try {
+            c.fetch(box)
+            fail()
+        } catch (_: OverpassException) {
+        }
+        try {
+            c.fetch(box)
+            fail("expected OverpassException")
+        } catch (e: OverpassException) {
+            assertTrue(e.message, e.message!!.contains("paused", ignoreCase = true))
+        }
+        assertEquals(1, a.requestCount)
+    }
+
+    @Test fun identifiesItselfAndAsksForJson() = runTest {
+        a.enqueue(MockResponse.Builder().code(200).body(sample).build())
+        OverpassClient(OkHttpClient(), listOf(a.url("/").toString()), userAgent = "SignalVision/test").fetch(box)
+        val req = a.takeRequest()
+        assertEquals("SignalVision/test", req.headers["User-Agent"])
+        assertTrue(req.headers["Accept"].orEmpty().contains("application/json"))
+    }
+
+    @Test fun suspendedVkMirrorIsNotUsed() {
+        assertTrue(OverpassClient.DEFAULT_ENDPOINTS.none { "mail.ru" in it })
+    }
+
     @Test fun allServersFailingThrows() = runTest {
         a.enqueue(MockResponse.Builder().code(504).build())
         b.enqueue(MockResponse.Builder().code(500).build())
