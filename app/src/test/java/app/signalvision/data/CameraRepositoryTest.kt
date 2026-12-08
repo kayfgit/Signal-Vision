@@ -40,7 +40,7 @@ class CameraRepositoryTest {
         var now = 1_000_000L
         val srv = server { response(Triple(1, 10.005, 20.005), Triple(2, 10.015, 20.015)) }
         val file = tmp.newFile("cache.json").also { it.delete() }
-        val client = OverpassClient(OkHttpClient(), listOf(srv.url("/").toString()))
+        val client = CameraFetcher(listOf(OverpassEndpoint(OkHttpClient(), srv.url("/").toString())))
         val repo = CameraRepository(client, file) { now }
         val view = BBox(10.001, 20.001, 10.019, 20.019)
 
@@ -74,7 +74,7 @@ class CameraRepositoryTest {
                 response(Triple(2, 10.006, 20.006))
             }
         }
-        val repo = CameraRepository(OverpassClient(OkHttpClient(), listOf(srv.url("/").toString())), null)
+        val repo = CameraRepository(CameraFetcher(listOf(OverpassEndpoint(OkHttpClient(), srv.url("/").toString()))), null)
         val view = BBox(10.001, 20.001, 10.009, 20.009)
         repo.ensureLoaded(view)
         assertEquals(2, repo.cameras.value.size)
@@ -84,7 +84,7 @@ class CameraRepositoryTest {
     }
 
     @Test fun hugeAreaIsRefused() = runTest {
-        val repo = CameraRepository(OverpassClient(OkHttpClient(), listOf("http://127.0.0.1:1/")), null)
+        val repo = CameraRepository(CameraFetcher(listOf(OverpassEndpoint(OkHttpClient(), "http://127.0.0.1:1/"))), null)
         assertEquals(CameraRepository.LoadResult.AreaTooLarge, repo.ensureLoaded(BBox(0.0, 0.0, 1.0, 1.0)))
     }
 }

@@ -11,7 +11,7 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 
-class OverpassClientTest {
+class OverpassEndpointTest {
 
     private val sample = """
         {
@@ -41,7 +41,7 @@ class OverpassClientTest {
     }
 
     @Test fun parsesNodesWaysAndSkipsElementsWithoutPosition() {
-        val cams = OverpassClient.parse(sample)
+        val cams = OverpassEndpoint.parse(sample)
         assertEquals(listOf("node/101", "way/202", "node/303"), cams.map { it.id })
         assertEquals(CameraKind.DOME, cams[0].kind)
         assertEquals(135.0, cams[0].directions.single().center, 0.0)
@@ -52,15 +52,15 @@ class OverpassClientTest {
 
     @Test fun runtimeErrorRemarkIsAFailure() {
         try {
-            OverpassClient.parse("""{"elements":[],"remark":"runtime error: Query timed out in \"query\""}""")
-            fail("expected OverpassException")
-        } catch (e: OverpassException) {
+            OverpassEndpoint.parse("""{"elements":[],"remark":"runtime error: Query timed out in \"query\""}""")
+            fail("expected CameraDataException")
+        } catch (e: CameraDataException) {
             assertTrue(e.message!!.contains("timed out"))
         }
     }
 
     @Test fun queryUsesSouthWestNorthEastOrder() {
-        val q = OverpassClient.buildQuery(BBox(-23.6, -46.7, -23.5, -46.6))
+        val q = OverpassEndpoint.buildQuery(BBox(-23.6, -46.7, -23.5, -46.6))
         assertTrue(q, q.contains("node[\"man_made\"=\"surveillance\"](-23.600000,-46.700000,-23.500000,-46.600000);"))
         assertTrue(q.contains("out center qt;"))
     }
@@ -68,7 +68,7 @@ class OverpassClientTest {
     @Test fun fallsBackToNextServerWhenRateLimited() = runTest {
         a.enqueue(MockResponse.Builder().code(429).body("slow down").build())
         b.enqueue(MockResponse.Builder().code(200).body(sample).build())
-        val client = OverpassClient(OkHttpClient(), listOf(a.url("/api").toString(), b.url("/api").toString()))
+        val client = CameraFetcher(listOf(a, b).map { OverpassEndpoint(OkHttpClient(), it.url("/api").toString()) })
         val cams = client.fetch(BBox(-23.6, -46.7, -23.5, -46.6))
         assertEquals(3, cams.size)
         val req = b.takeRequest()
@@ -87,9 +87,8 @@ class OverpassClientTest {
     """.trimIndent()
 
     private var now = 0L
-    private fun client(vararg servers: MockWebServer) = OverpassClient(
-        OkHttpClient(),
-        servers.map { it.url("/api/interpreter").toString() },
+    private fun client(vararg servers: MockWebServer) = CameraFetcher(
+        servers.map { OverpassEndpoint(OkHttpClient(), it.url("/api/interpreter").toString()) },
         clock = { now }
     )
     private val box = BBox(-23.6, -46.7, -23.5, -46.6)
@@ -99,8 +98,8 @@ class OverpassClientTest {
         b.enqueue(MockResponse.Builder().code(500).build())
         try {
             client(a, b).fetch(box)
-            fail("expected OverpassException")
-        } catch (e: OverpassException) {
+            fail("expected CameraDataException")
+        } catch (e: CameraDataException) {
             assertTrue(e.message, e.message!!.contains("406"))
             assertTrue(e.message, e.message!!.contains("500"))
         }
@@ -108,9 +107,9 @@ class OverpassClientTest {
 
     @Test fun htmlErrorPageExplainsTheServerError() {
         try {
-            OverpassClient.parse(htmlRuntimeError)
-            fail("expected OverpassException")
-        } catch (e: OverpassException) {
+            OverpassEndpoint.parse(htmlRuntimeError)
+            fail("expected CameraDataException")
+        } catch (e: CameraDataException) {
             assertTrue(e.message, e.message!!.contains("runtime error: open64"))
         }
     }
@@ -154,12 +153,12 @@ class OverpassClientTest {
         try {
             c.fetch(box)
             fail()
-        } catch (_: OverpassException) {
+        } catch (_: CameraDataException) {
         }
         try {
             c.fetch(box)
-            fail("expected OverpassException")
-        } catch (e: OverpassException) {
+            fail("expected CameraDataException")
+        } catch (e: CameraDataException) {
             assertTrue(e.message, e.message!!.contains("paused", ignoreCase = true))
         }
         assertEquals(1, a.requestCount)
@@ -167,24 +166,24 @@ class OverpassClientTest {
 
     @Test fun identifiesItselfAndAsksForJson() = runTest {
         a.enqueue(MockResponse.Builder().code(200).body(sample).build())
-        OverpassClient(OkHttpClient(), listOf(a.url("/").toString()), userAgent = "SignalVision/test").fetch(box)
+        OverpassEndpoint(OkHttpClient(), a.url("/").toString(), userAgent = "SignalVision/test").fetch(box)
         val req = a.takeRequest()
         assertEquals("SignalVision/test", req.headers["User-Agent"])
         assertTrue(req.headers["Accept"].orEmpty().contains("application/json"))
     }
 
     @Test fun suspendedVkMirrorIsNotUsed() {
-        assertTrue(OverpassClient.DEFAULT_ENDPOINTS.none { "mail.ru" in it })
+        assertTrue(OverpassEndpoint.DEFAULT_URLS.none { "mail.ru" in it })
     }
 
     @Test fun allServersFailingThrows() = runTest {
         a.enqueue(MockResponse.Builder().code(504).build())
         b.enqueue(MockResponse.Builder().code(500).build())
-        val client = OverpassClient(OkHttpClient(), listOf(a.url("/").toString(), b.url("/").toString()))
+        val client = CameraFetcher(listOf(a, b).map { OverpassEndpoint(OkHttpClient(), it.url("/").toString()) })
         try {
             client.fetch(BBox(0.0, 0.0, 0.01, 0.01))
-            fail("expected OverpassException")
-        } catch (e: OverpassException) {
+            fail("expected CameraDataException")
+        } catch (e: CameraDataException) {
             assertTrue(e.message!!.contains("HTTP 500"))
         }
     }
