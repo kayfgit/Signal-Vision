@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 108dp adaptive foreground; artwork kept inside the 66dp safe zone (21..87). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- outer signal arcs -->
+    <path
+        android:pathData="M28,40 A30,30 0 0,1 80,40"
+        android:strokeColor="#FF2A6D"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M35,45 A21,21 0 0,1 73,45"
+        android:strokeColor="#FF2A6D"
+        android:strokeAlpha="0.7"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <!-- eye outline -->
+    <path
+        android:pathData="M24,62 C34,48 74,48 84,62 C74,76 34,76 24,62 Z"
+        android:strokeColor="#00F0FF"
+        android:strokeWidth="3.5"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <!-- iris -->
+    <path
+        android:pathData="M54,62 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0"
+        android:fillColor="#00F0FF" />
+    <!-- pupil -->
+    <path
+        android:pathData="M54,62 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0"
+        android:fillColor="#0A0E14" />
+</vector>
