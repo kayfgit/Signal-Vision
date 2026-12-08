@@ -181,10 +181,9 @@ private fun Scanner(vm: DetectViewModel) {
     DisposableEffect(Unit) {
         onDispose {
             vm.attachCamera(null)
-            ProcessCameraProvider.getInstance(context).addListener(
-                { runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() } },
-                ContextCompat.getMainExecutor(context)
-            )
+            // Synchronously, so it can't run after a re-created screen (e.g. on rotation) has bound again.
+            val provider = ProcessCameraProvider.getInstance(context)
+            if (provider.isDone) runCatching { provider.get().unbindAll() }
         }
     }
 
