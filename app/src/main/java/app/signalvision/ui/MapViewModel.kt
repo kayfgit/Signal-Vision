@@ -56,8 +56,9 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("signal_vision", Context.MODE_PRIVATE)
 
     private val http = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(40, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(35, TimeUnit.SECONDS)
         .build()
 
     private val repository = CameraRepository(
