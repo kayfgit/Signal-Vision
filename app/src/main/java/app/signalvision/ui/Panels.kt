@@ -360,7 +360,10 @@ fun AboutDialog(onDismiss: () -> Unit) {
         title = { Text("Signal Vision", color = Neon.Cyan) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("A map of the surveillance cameras around you, so you know where you're being watched.")
+                Text(
+                    "A map of the surveillance cameras around you, plus a scanner that looks for the infrared " +
+                        "lights and lens reflections of hidden cameras, so you know where you're being watched."
+                )
                 Text(
                     "Shows where cameras are. Never connects to them, views their feeds or logs in to anything.",
                     color = Neon.Green
@@ -373,7 +376,8 @@ fun AboutDialog(onDismiss: () -> Unit) {
                 Text(
                     "Privacy: your location stays on this phone. The app only sends the map area you're viewing " +
                         "to a public OpenStreetMap search service (QLever by the University of Freiburg, or an " +
-                        "Overpass API server) to look up cameras, and requests map tiles.",
+                        "Overpass API server) to look up cameras, and requests map tiles. The scanner analyses the " +
+                        "camera picture on the phone and never records or uploads it.",
                     color = Neon.TextDim
                 )
             }

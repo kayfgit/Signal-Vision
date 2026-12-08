@@ -14,8 +14,8 @@ android {
         applicationId = "app.signalvision"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.2.0"
         // Real phones are ARM. Dropping x86/x86_64 halves the APK (MapLibre's native lib is ~13 MB per ABI).
         // Add "x86_64" here to run on an emulator.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

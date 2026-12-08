@@ -4,6 +4,33 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-08
+
+**TL;DR**
+- New scanner that uses the phone camera to look for hidden cameras nearby. Open it with the new button at the top of the map's button column.
+- "IR LEDs" mode finds the infrared lights night-vision cameras use, which show up as steady purple-white dots in the dark. You can test it with a TV remote.
+- "Lens" modes blink the flashlight and look for the tiny reflection a camera lens bounces straight back. Lamps and screens stay lit when the flashlight is off, so they're filtered out.
+- Everything runs on the phone. Nothing from the camera is saved or sent. A mark is a hint to check, not proof.
+
+### Added
+- Camera scanner screen (CameraX preview plus analysis at ~640×480), with three modes:
+  - **IR LEDs**: steady, small, isolated bright spots, preferring the purple/white tint phones give 850 nm IR.
+    Coloured lights (standby LEDs etc.) are ignored.
+  - **Lens · blink**: the flashlight toggles every 0.7 s; a spot must be seen in ≥60% of settled torch-on frames
+    and ≤30% of torch-off frames. Exposure is turned down so only strong reflections remain.
+  - **Lens · steady**: flashlight always on, for phones or places where blinking doesn't work well.
+- Reticles over the preview with a confidence percentage, a "show every bright spot" debug view,
+  low/normal/high sensitivity, front/back camera switch (the selfie camera often sees IR better),
+  a short vibration when something new is found, and tips per mode.
+- Detection core in `detect/` (pure Kotlin, unit tested with synthetic frames): max-preserving YUV
+  downsampling, adaptive-threshold blob finder with size/shape/isolation filters, a frame-to-frame
+  tracker that needs ~12 frames of steady sightings, and preview coordinate mapping (rotation, mirroring, crop).
+- `docs/DEVICE-TESTING.md`: a checklist for testing the scanner on a real phone.
+
+### Changed
+- The app now asks for camera access (only when you open the scanner). The About text explains what the scanner does with it.
+- Version 0.2.0 (versionCode 4).
+
 ## [0.1.2] - 2026-12-08
 
 **TL;DR**
