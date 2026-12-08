@@ -1,0 +1,244 @@
+package app.signalvision.ui
+
+import android.app.Application
+import android.content.Context
+import android.location.Location
+import androidx.core.content.edit
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.signalvision.BuildConfig
+import app.signalvision.data.BBox
+import app.signalvision.data.Camera
+import app.signalvision.data.CameraKind
+import app.signalvision.data.CameraRepository
+import app.signalvision.data.Geo
+import app.signalvision.data.LocationTracker
+import app.signalvision.data.OverpassClient
+import app.signalvision.data.OverpassException
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+
+enum class MapStyle(val label: String, val url: String) {
+    DARK("Dark", "https://tiles.openfreemap.org/styles/dark"),
+    STREETS("Streets", "https://tiles.openfreemap.org/styles/liberty"),
+    LIGHT("Light", "https://tiles.openfreemap.org/styles/positron")
+}
+
+sealed interface ScanStatus {
+    data object Idle : ScanStatus
+    data object Scanning : ScanStatus
+    data object ZoomIn : ScanStatus
+    data class Error(val message: String) : ScanStatus
+}
+
+data class MapSettings(
+    val enabledKinds: Set<CameraKind> = CameraKind.entries.toSet(),
+    val showCones: Boolean = true,
+    val style: MapStyle = MapStyle.DARK
+)
+
+data class SavedCamera(val lat: Double, val lon: Double, val zoom: Double)
+
+class MapViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val prefs = app.getSharedPreferences("signal_vision", Context.MODE_PRIVATE)
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(40, TimeUnit.SECONDS)
+        .build()
+
+    private val repository = CameraRepository(
+        OverpassClient(http, userAgent = "SignalVision/${BuildConfig.VERSION_NAME} (Android; OSM camera map)"),
+        File(app.filesDir, "camera_cache.json")
+    )
+
+    val locationTracker = LocationTracker(app)
+    val location: StateFlow<Location?> = locationTracker.location
+
+    private val _settings = MutableStateFlow(loadSettings())
+    val settings: StateFlow<MapSettings> = _settings.asStateFlow()
+
+    private val _status = MutableStateFlow<ScanStatus>(ScanStatus.Idle)
+    val status: StateFlow<ScanStatus> = _status.asStateFlow()
+
+    private val selectedId = MutableStateFlow<String?>(null)
+
+    private val viewport = MutableStateFlow<BBox?>(null)
+    private var zoom = 0.0
+
+    /** All loaded cameras that pass the layer filters. This is what the map draws. */
+    val cameras: StateFlow<List<Camera>> = combine(repository.cameras, _settings) { all, s ->
+        all.values.filter { it.kind in s.enabledKinds }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Count per kind of everything loaded, ignoring filters (for the layer sheet). */
+    val kindCounts: StateFlow<Map<CameraKind, Int>> = combine(repository.cameras, viewport) { all, vp ->
+        all.values.filter { vp == null || vp.contains(it.lat, it.lon) }.groupingBy { it.kind }.eachCount()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val visibleCount: StateFlow<Int> = combine(cameras, viewport) { list, vp ->
+        if (vp == null) 0 else list.count { vp.contains(it.lat, it.lon) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    val selected: StateFlow<Camera?> = combine(repository.cameras, selectedId) { all, id ->
+        id?.let { all[it] }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private var scanJob: Job? = null
+
+    init {
+        viewModelScope.launch { repository.restore() }
+    }
+
+    // ---- viewport / scanning ----
+
+    fun onViewportChanged(bbox: BBox, zoom: Double) {
+        viewport.value = bbox
+        this.zoom = zoom
+        saveCamera(bbox, zoom)
+        scan(bbox, zoom, force = false, debounceMs = 450)
+    }
+
+    fun refresh() {
+        val vp = viewport.value ?: return
+        scan(vp, zoom, force = true, debounceMs = 0)
+    }
+
+    private fun scan(bbox: BBox, zoom: Double, force: Boolean, debounceMs: Long) {
+        // Only the debounce is cancelled when the map moves again; a request already sent to
+        // Overpass is allowed to finish, since its result is cached and useful anyway.
+        scanJob?.cancel()
+        scanJob = viewModelScope.launch {
+            delay(debounceMs)
+            if (zoom < MIN_SCAN_ZOOM) {
+                loadSeq++
+                _status.value = if (repository.isCovered(bbox)) ScanStatus.Idle else ScanStatus.ZoomIn
+                return@launch
+            }
+            val seq = ++loadSeq
+            // Known area: show it right away and refresh stale cells quietly.
+            _status.value = if (!force && repository.isCovered(bbox)) ScanStatus.Idle else ScanStatus.Scanning
+            viewModelScope.launch { load(bbox, force, seq) }
+        }
+    }
+
+    private var loadSeq = 0
+
+    private suspend fun load(bbox: BBox, force: Boolean, seq: Int) {
+        val result = try {
+            when (repository.ensureLoaded(bbox, force)) {
+                CameraRepository.LoadResult.AreaTooLarge -> ScanStatus.ZoomIn
+                else -> ScanStatus.Idle
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: OverpassException) {
+            ScanStatus.Error(e.message ?: "Could not reach OpenStreetMap")
+        } catch (e: Exception) {
+            ScanStatus.Error("Scan failed: ${e.message ?: e.javaClass.simpleName}")
+        }
+        // Loads run in order (the repository holds a fair mutex); only the newest sets the status.
+        if (seq == loadSeq) _status.value = result
+    }
+
+    // ---- selection ----
+
+    fun select(id: String?) {
+        selectedId.value = id
+    }
+
+    // ---- settings ----
+
+    fun toggleKind(kind: CameraKind) = updateSettings {
+        copy(enabledKinds = if (kind in enabledKinds) enabledKinds - kind else enabledKinds + kind)
+    }
+
+    fun setShowCones(show: Boolean) = updateSettings { copy(showCones = show) }
+    fun setStyle(style: MapStyle) = updateSettings { copy(style = style) }
+
+    fun clearCache() {
+        viewModelScope.launch {
+            repository.clear()
+            refresh()
+        }
+    }
+
+    private fun updateSettings(change: MapSettings.() -> MapSettings) {
+        val s = _settings.value.change()
+        _settings.value = s
+        prefs.edit {
+            putStringSet("kinds", s.enabledKinds.map { it.key }.toSet())
+            putBoolean("cones", s.showCones)
+            putString("style", s.style.name)
+        }
+    }
+
+    private fun loadSettings(): MapSettings {
+        val kinds = prefs.getStringSet("kinds", null)
+            ?.mapNotNull { CameraKind.fromKey(it) }?.toSet()
+            ?: CameraKind.entries.toSet()
+        val style = prefs.getString("style", null)
+            ?.let { name -> MapStyle.entries.firstOrNull { it.name == name } }
+            ?: MapStyle.DARK
+        return MapSettings(kinds, prefs.getBoolean("cones", true), style)
+    }
+
+    // ---- camera position persistence ----
+
+    fun savedCamera(): SavedCamera? {
+        if (!prefs.contains("cam_lat")) return null
+        return SavedCamera(
+            prefs.getFloat("cam_lat", 0f).toDouble(),
+            prefs.getFloat("cam_lon", 0f).toDouble(),
+            prefs.getFloat("cam_zoom", 2f).toDouble()
+        )
+    }
+
+    private fun saveCamera(b: BBox, zoom: Double) {
+        prefs.edit {
+            putFloat("cam_lat", ((b.south + b.north) / 2).toFloat())
+            putFloat("cam_lon", ((b.west + b.east) / 2).toFloat())
+            putFloat("cam_zoom", zoom.toFloat())
+        }
+    }
+
+    // ---- nearby ----
+
+    data class Nearby(val camera: Camera, val distanceM: Double, val bearing: Double)
+
+    /** Cameras sorted by distance from the user, or from the map centre if there is no fix. */
+    fun nearby(limit: Int = 100): List<Nearby> {
+        val loc = location.value
+        val vp = viewport.value
+        val (lat, lon) = when {
+            loc != null -> loc.latitude to loc.longitude
+            vp != null -> (vp.south + vp.north) / 2 to (vp.west + vp.east) / 2
+            else -> return emptyList()
+        }
+        return cameras.value.asSequence()
+            .map { Nearby(it, Geo.distance(lat, lon, it.lat, it.lon), Geo.bearing(lat, lon, it.lat, it.lon)) }
+            .sortedBy { it.distanceM }
+            .take(limit)
+            .toList()
+    }
+
+    override fun onCleared() {
+        locationTracker.stop()
+    }
+
+    companion object {
+        const val MIN_SCAN_ZOOM = 12.5
+    }
+}
