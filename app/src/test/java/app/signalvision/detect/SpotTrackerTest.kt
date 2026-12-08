@@ -61,13 +61,13 @@ class SpotTrackerTest {
         assertEquals(0, t.trackCount)
     }
 
-    /** Torch on for 6 frames, off for 6, repeated; [visibleWhenOff] decides whether the spot stays lit. */
-    private fun runBlink(visibleWhenOff: Boolean): List<Candidate> {
+    /** Torch on for [phaseFrames] frames, off for as many, repeated; [visibleWhenOff] decides whether the spot stays lit. */
+    private fun runBlink(visibleWhenOff: Boolean, phaseFrames: Int = 6, cycles: Int = 5): List<Candidate> {
         val t = SpotTracker(ScanMode.GLINT_BLINK)
         var out = emptyList<Candidate>()
-        for (i in 0 until 60) {
-            val on = (i / 6) % 2 == 0
-            val phase = when (i % 6) {
+        for (i in 0 until phaseFrames * 2 * cycles) {
+            val on = (i / phaseFrames) % 2 == 0
+            val phase = when (i % phaseFrames) {
                 0 -> TorchPhase.TRANSITION
                 else -> if (on) TorchPhase.ON else TorchPhase.OFF
             }
@@ -79,6 +79,12 @@ class SpotTrackerTest {
 
     @Test fun blinkModeConfirmsGlintsThatFollowTheTorch() {
         val c = runBlink(visibleWhenOff = false).single()
+        assertTrue(c.confidence > 0.8f)
+    }
+
+    @Test fun blinkModeKeepsGlintsThroughLongTorchOffPhases() {
+        // At 30 fps with a 1 s blink, the glint is gone for ~30 frames in a row: that's expected, not a loss.
+        val c = runBlink(visibleWhenOff = false, phaseFrames = 30, cycles = 3).single()
         assertTrue(c.confidence > 0.8f)
     }
 

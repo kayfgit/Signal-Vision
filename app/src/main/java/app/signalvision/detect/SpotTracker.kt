@@ -49,11 +49,12 @@ class SpotTracker(val mode: ScanMode) {
         var offFrames = 0
         var offSeen = 0
 
-        fun record(seen: Boolean) {
+        /** [countMiss]: whether not seeing the spot now counts against it. */
+        fun record(seen: Boolean, countMiss: Boolean = true) {
             history.addLast(seen)
             if (history.size > WINDOW) history.removeFirst()
             age++
-            missed = if (seen) 0 else missed + 1
+            if (seen) missed = 0 else if (countMiss) missed++
         }
 
         val hits: Int get() = history.count { it }
@@ -92,7 +93,8 @@ class SpotTracker(val mode: ScanMode) {
         }
         for ((ti, t) in tracks.withIndex()) {
             val seen = trackUsed[ti]
-            t.record(seen)
+            // In blink mode a glint is expected to vanish while the torch is off or switching.
+            t.record(seen, countMiss = mode != ScanMode.GLINT_BLINK || phase == TorchPhase.ON)
             when (phase) {
                 TorchPhase.ON -> {
                     t.onFrames++
@@ -121,8 +123,7 @@ class SpotTracker(val mode: ScanMode) {
                 tracks += t
             }
         }
-        val maxMissed = if (mode == ScanMode.GLINT_BLINK) MAX_MISSED_BLINK else MAX_MISSED
-        tracks.removeAll { it.missed > maxMissed }
+        tracks.removeAll { it.missed > MAX_MISSED }
 
         return tracks.mapNotNull { t ->
             val confidence = confidenceOf(t)
@@ -171,7 +172,6 @@ class SpotTracker(val mode: ScanMode) {
         const val SMOOTHING = 0.5f
         const val MAX_TRACKS = 60
         const val MAX_MISSED = 8
-        const val MAX_MISSED_BLINK = 24
         const val CONFIRM_CONFIDENCE = 0.6f
         const val KEEP_CONFIDENCE = 0.4f
     }
