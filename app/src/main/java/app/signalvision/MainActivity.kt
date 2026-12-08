@@ -7,12 +7,19 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import app.signalvision.ui.MapScreen
 import app.signalvision.ui.MapViewModel
+import app.signalvision.ui.detect.DetectScreen
+import app.signalvision.ui.detect.DetectViewModel
 import app.signalvision.ui.theme.SignalVisionTheme
 
 class MainActivity : ComponentActivity() {
     private val vm: MapViewModel by viewModels()
+    private val detectVm: DetectViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -22,7 +29,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             SignalVisionTheme {
-                MapScreen(vm)
+                var detecting by rememberSaveable { mutableStateOf(false) }
+                if (detecting) {
+                    DetectScreen(detectVm, onBack = { detecting = false })
+                } else {
+                    MapScreen(vm, onOpenDetector = { detecting = true })
+                }
             }
         }
     }
