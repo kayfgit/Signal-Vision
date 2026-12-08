@@ -16,6 +16,7 @@ import app.signalvision.data.CameraRepository
 import app.signalvision.data.Geo
 import app.signalvision.data.LocationTracker
 import app.signalvision.data.OverpassEndpoint
+import app.signalvision.data.QLeverEndpoint
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -62,7 +63,12 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
         .build()
 
     private val repository = CameraRepository(
-        CameraFetcher(OverpassEndpoint.DEFAULT_URLS.map { OverpassEndpoint(http, it, USER_AGENT) }),
+        // QLever first: separate infrastructure from Overpass and answered reliably in testing,
+        // while both public Overpass servers were failing. Overpass stays as the fallback.
+        CameraFetcher(
+            listOf(QLeverEndpoint(http, userAgent = USER_AGENT)) +
+                OverpassEndpoint.DEFAULT_URLS.map { OverpassEndpoint(http, it, USER_AGENT) }
+        ),
         File(app.filesDir, "camera_cache.json")
     )
 

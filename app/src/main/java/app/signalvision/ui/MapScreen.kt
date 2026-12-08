@@ -312,7 +312,7 @@ private fun Hud(status: ScanStatus, visibleCount: Int, onRetry: () -> Unit, onAb
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val (text, color) = when (status) {
-                    ScanStatus.Scanning -> "SCANNING OPENSTREETMAP…" to Neon.Yellow
+                    ScanStatus.Scanning -> "SCANNING FOR CAMERAS…" to Neon.Yellow
 
                     ScanStatus.ZoomIn -> "ZOOM IN TO SCAN FOR CAMERAS" to Neon.TextDim
 
