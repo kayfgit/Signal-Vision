@@ -75,6 +75,24 @@ class SourceLocatorTest {
         assertTrue("fit $err m vs centroid $centroidErr m", err < 12.0 && err < centroidErr)
     }
 
+    @Test fun aLongWalkStaysFastAndUsesOnlyNearbyReadings() {
+        // The loop around the source plus 2 km of walking elsewhere, where the signal is still faintly "heard"
+        // (or confused with noise). Far readings must neither slow the fit down nor drag the estimate away.
+        val rnd = Random(9)
+        val far = (0 until 600).map { i ->
+            val (la, lo) = Geo.destination(camLat, camLon, 120.0, 300.0 + i * 3.0)
+            GeoSample(la, lo, -95 + rnd.nextInt(-2, 3))
+        }
+        val samples = walkAroundBlock(seed = 2) + far
+        SourceLocator.locate(samples) // warm up
+        val start = System.nanoTime()
+        val e = SourceLocator.locate(samples)!!
+        val ms = (System.nanoTime() - start) / 1_000_000
+        assertTrue("took $ms ms", ms < 500)
+        assertTrue(Geo.distance(e.lat!!, e.lon!!, camLat, camLon) < 10.0)
+        assertTrue(e.cells.size > 300) // the map still shows every spot measured
+    }
+
     @Test fun tooLittleWalkingSaysSo() {
         val few = walkAroundBlock().take(3)
         val est = SourceLocator.locate(few)!!
