@@ -1,6 +1,7 @@
 package app.signalvision.log
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
@@ -57,6 +58,17 @@ data class LoggedSample(
     val rssi: Int
 )
 
+/** A camera you added yourself, stored as OpenStreetMap tags (JSON object text). */
+@Entity(tableName = "user_cameras")
+data class UserCameraRow(
+    @PrimaryKey(autoGenerate = true) val rowId: Long = 0,
+    val lat: Double,
+    val lon: Double,
+    @ColumnInfo(name = "tags_json") val tagsJson: String,
+    val created: Long,
+    val updated: Long
+)
+
 /** A logged signal with totals, for the list. */
 data class SourceSummary(
     val id: String,
@@ -111,10 +123,32 @@ interface SignalLogDao {
 
     @Query("DELETE FROM sources WHERE id = :id")
     suspend fun delete(id: String)
+
+    // ---- cameras you added ----
+
+    @Query("SELECT * FROM user_cameras ORDER BY created")
+    fun userCameras(): Flow<List<UserCameraRow>>
+
+    @Upsert
+    suspend fun saveUserCamera(row: UserCameraRow): Long
+
+    @Query("SELECT * FROM user_cameras WHERE rowId = :rowId")
+    suspend fun userCamera(rowId: Long): UserCameraRow?
+
+    @Query("DELETE FROM user_cameras WHERE rowId = :rowId")
+    suspend fun deleteUserCamera(rowId: Long)
 }
 
-/** The signal log: kept on this phone only (backups are off for the whole app). */
-@Database(entities = [LoggedSource::class, LoggedSample::class], version = 1, exportSchema = true)
+/**
+ * Everything the app saves about the world: the signal log and the cameras you added. Kept on this phone
+ * only (backups are off for the whole app).
+ */
+@Database(
+    entities = [LoggedSource::class, LoggedSample::class, UserCameraRow::class],
+    version = 2,
+    exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2)]
+)
 abstract class SignalLogDb : RoomDatabase() {
     abstract fun dao(): SignalLogDao
 
