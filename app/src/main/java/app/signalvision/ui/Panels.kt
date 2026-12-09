@@ -437,7 +437,8 @@ fun AboutDialog(onDismiss: () -> Unit) {
                         "and you can delete it any time from the signal log on the map. Cameras you add yourself " +
                         "are also kept on this phone only, unless you export them or add them to OpenStreetMap. " +
                         "The AR view's cell layer reads the mobile network strength your phone already measures and " +
-                        "keeps it in memory only.",
+                        "keeps it in memory only. Extras › Ultrasound analyses the microphone a fraction of a second " +
+                        "at a time and never records or sends audio; the SDR only receives.",
                     color = Neon.TextDim
                 )
             }
