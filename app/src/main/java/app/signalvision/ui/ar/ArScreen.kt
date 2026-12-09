@@ -36,8 +36,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
@@ -47,6 +48,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -78,9 +81,21 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.signalvision.ar.FitProblem
+import app.signalvision.data.Camera
+import app.signalvision.data.CameraKind
+import app.signalvision.data.Compass
+import app.signalvision.data.Geo
+import app.signalvision.data.LocationTracker
+import app.signalvision.signals.CellMonitor
+import app.signalvision.signals.CellReading
+import app.signalvision.signals.Cells
 import app.signalvision.signals.Finder
 import app.signalvision.signals.SignalKind
 import app.signalvision.signals.SignalSource
+import app.signalvision.ui.MapViewModel
+import app.signalvision.ui.log.EstimatedSource
+import app.signalvision.ui.log.SignalLogViewModel
+import app.signalvision.ui.log.logLabel
 import app.signalvision.ui.signals.SignalsViewModel
 import app.signalvision.ui.signals.scanPermissions
 import app.signalvision.ui.theme.HudTitle
@@ -96,6 +111,7 @@ import com.google.ar.core.exceptions.UnavailableSdkTooOldException
 import com.google.ar.core.exceptions.UnavailableUserDeclinedInstallationException
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 /** Weak → strong, like most Wi-Fi heatmaps: red, yellow, green. */
 internal fun heatColor(strength: Float): Color = if (strength < 0.5f) {
@@ -156,7 +172,7 @@ private fun startAr(activity: Activity, userRequestedInstall: Boolean): ArStart 
 }
 
 @Composable
-fun ArScreen(signals: SignalsViewModel) {
+fun ArScreen(signals: SignalsViewModel, map: MapViewModel, log: SignalLogViewModel) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     fun granted(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
@@ -204,7 +220,8 @@ fun ArScreen(signals: SignalsViewModel) {
         session?.let { s ->
             try {
                 s.resume()
-                state.clear()
+                state.resetWorld()
+                renderer.ir.reset()
                 renderer.clearSurfaces()
                 renderer.session = s
                 glView.onResume()
@@ -226,6 +243,7 @@ fun ArScreen(signals: SignalsViewModel) {
             renderer.session = null
             session?.close()
             state.close()
+            renderer.ir.close()
         }
     }
 
@@ -240,7 +258,14 @@ fun ArScreen(signals: SignalsViewModel) {
     }
     val target = sources.find { it.id == targetId }
     var picking by remember { mutableStateOf(false) }
-    val showReadings by state.showReadings.collectAsStateWithLifecycle()
+    val layers by state.layers.collectAsStateWithLifecycle()
+    var showLayers by remember { mutableStateOf(false) }
+    LaunchedEffect(layers) {
+        renderer.drawSurfaces = ArLayer.SURFACES in layers
+        renderer.ir.enabled = ArLayer.IR in layers
+    }
+    val cells = rememberCells(ArLayer.CELL in layers)
+    GeoFeeds(state, map, log, layers)
 
     Box(Modifier.fillMaxSize().background(Neon.Ink)) {
         when {
@@ -268,14 +293,14 @@ fun ArScreen(signals: SignalsViewModel) {
             TargetBar(
                 target,
                 targetId != null,
-                showReadings,
                 onPick = { picking = true },
-                onToggleReadings = state::toggleReadings,
+                onLayers = { showLayers = true },
                 onClear = state::clear
             )
+            if (hasCamera && error == null) StatusChips(state, cells)
         }
 
-        if (hasCamera && error == null) {
+        if (hasCamera && error == null && ArLayer.SURFACES in layers) {
             Legend(
                 Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp),
                 state,
@@ -285,6 +310,7 @@ fun ArScreen(signals: SignalsViewModel) {
         }
     }
 
+    if (showLayers) ArLayersSheet(layers, state::toggle) { showLayers = false }
     if (picking) {
         TargetPicker(sources, targetId, onDismiss = { picking = false }) {
             state.setTarget(it)
@@ -294,14 +320,7 @@ fun ArScreen(signals: SignalsViewModel) {
 }
 
 @Composable
-private fun TargetBar(
-    target: SignalSource?,
-    hasTarget: Boolean,
-    showReadings: Boolean,
-    onPick: () -> Unit,
-    onToggleReadings: () -> Unit,
-    onClear: () -> Unit
-) {
+private fun TargetBar(target: SignalSource?, hasTarget: Boolean, onPick: () -> Unit, onLayers: () -> Unit, onClear: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -328,13 +347,7 @@ private fun TargetBar(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(onClick = onToggleReadings) {
-            Icon(
-                Icons.Filled.BubbleChart,
-                if (showReadings) "Hide the readings" else "Show where each reading was taken",
-                tint = if (showReadings) Neon.Yellow else Neon.TextDim
-            )
-        }
+        IconButton(onClick = onLayers) { Icon(Icons.Filled.Layers, "Choose what to show", tint = Neon.Cyan) }
         IconButton(onClick = onClear) { Icon(Icons.Filled.DeleteSweep, "Start over: forget the readings", tint = Neon.TextDim) }
         IconButton(onClick = onPick) { Icon(Icons.Filled.SwapHoriz, "Pick another signal", tint = Neon.Cyan) }
     }
@@ -399,6 +412,45 @@ private fun ArOverlayLayer(state: ArState) {
                     val ly = (p.y - sin(p.angle) * back - t.size.height / 2f).coerceIn(4f, size.height - t.size.height - 4f)
                     drawText(t, topLeft = Offset(lx, ly))
                 }
+            }
+            for (m in overlay.geoMarkers) {
+                val c = Color(m.color.toInt())
+                val r = 9.dp.toPx() * m.scale
+                val at = Offset(m.x, m.y)
+                if (m.layer == ArLayer.CAMERAS) {
+                    // A diamond on a short stalk, like a pin standing on the spot.
+                    drawLine(c.copy(alpha = 0.6f), at, Offset(m.x, m.y + r * 3f), 2.dp.toPx())
+                    val path = Path().apply {
+                        moveTo(m.x, m.y - r)
+                        lineTo(m.x + r, m.y)
+                        lineTo(m.x, m.y + r)
+                        lineTo(m.x - r, m.y)
+                        close()
+                    }
+                    drawPath(path, c)
+                    drawPath(path, Color.White, style = Stroke(1.5.dp.toPx()))
+                } else {
+                    drawCircle(c.copy(alpha = 0.35f), radius = r * 1.8f, center = at)
+                    drawCircle(c, radius = r * 0.7f, center = at)
+                }
+                val t = measurer.measure(
+                    "${m.label} · ${m.distanceM.toInt()} m",
+                    labelStyle.copy(color = c, fontSize = (11 * m.scale + 2).sp)
+                )
+                drawRect(
+                    Neon.Ink.copy(alpha = 0.6f),
+                    Offset(m.x - t.size.width / 2f - 4f, m.y - r - t.size.height - 6f),
+                    androidx.compose.ui.geometry.Size(t.size.width + 8f, t.size.height.toFloat())
+                )
+                drawText(t, topLeft = Offset(m.x - t.size.width / 2f, m.y - r - t.size.height - 6f))
+            }
+            for (s in overlay.irSpots) {
+                val at = Offset(s.x, s.y)
+                val r = 16.dp.toPx()
+                drawCircle(IrPurple.copy(alpha = 0.4f + 0.6f * s.confidence), radius = r, center = at, style = Stroke(2.5.dp.toPx()))
+                drawCircle(IrPurple.copy(alpha = 0.25f), radius = r * (1f + wave * 0.6f), center = at, style = Stroke(1.dp.toPx()))
+                val t = measurer.measure("IR LIGHT?", labelStyle.copy(color = IrPurple))
+                drawText(t, topLeft = Offset(s.x - t.size.width / 2f, s.y + r + 4.dp.toPx()))
             }
             // Centre reticle with the live reading.
             val centre = Offset(size.width / 2f, size.height / 2f)
@@ -567,3 +619,176 @@ private fun TargetPicker(sources: List<SignalSource>, current: String?, onDismis
         Spacer(Modifier.height(24.dp))
     }
 }
+
+private val IrPurple = Color(0xFFD27BFF)
+
+/** Mobile cells, refreshed every few seconds while the cell layer is on. */
+@Composable
+private fun rememberCells(on: Boolean): List<CellReading>? {
+    val context = LocalContext.current
+    var cells by remember { mutableStateOf<List<CellReading>?>(null) }
+    LaunchedEffect(on) {
+        if (!on) {
+            cells = null
+            return@LaunchedEffect
+        }
+        val monitor = CellMonitor(context)
+        while (true) {
+            cells = monitor.read()
+            delay(CELL_REFRESH_MS)
+        }
+    }
+    return cells
+}
+
+/**
+ * Feeds the camera and logged-signal layers while either is on: GPS fixes and compass headings tie
+ * the AR world to the map, and the cameras and logged signals near you become [GeoItem]s.
+ */
+@Composable
+private fun GeoFeeds(state: ArState, map: MapViewModel, log: SignalLogViewModel, layers: Set<ArLayer>) {
+    val context = LocalContext.current
+    val on = ArLayer.CAMERAS in layers || ArLayer.LOGGED in layers
+    val tracker = remember { LocationTracker(context, intervalMs = 1_000L, minDistanceM = 0f) }
+    LifecycleResumeEffect(on) {
+        if (on && tracker.hasPermission()) tracker.start()
+        onPauseOrDispose { tracker.stop() }
+    }
+    LaunchedEffect(ArLayer.LOGGED in layers) { log.setArPinsWanted(ArLayer.LOGGED in layers) }
+    DisposableEffect(Unit) { onDispose { log.setArPinsWanted(false) } }
+
+    val location by tracker.location.collectAsStateWithLifecycle()
+    val cameras by map.everyCamera.collectAsStateWithLifecycle()
+    val pins by log.arPins.collectAsStateWithLifecycle()
+    var loadedAt by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+
+    LaunchedEffect(location) {
+        val l = location ?: return@LaunchedEffect
+        state.onLocation(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 50f)
+        val last = loadedAt
+        if (on && (last == null || Geo.distance(last.first, last.second, l.latitude, l.longitude) > RELOAD_AFTER_M)) {
+            loadedAt = l.latitude to l.longitude
+            map.loadAround(l.latitude, l.longitude)
+        }
+    }
+    // The compass needs a rough position for the magnetic declination; restart once there is one.
+    val hasFix = location != null
+    LaunchedEffect(on, hasFix) {
+        if (!on) return@LaunchedEffect
+        val l = location
+        Compass.headings(context, l?.latitude, l?.longitude).collect(state::onHeading)
+    }
+    val roughly = location?.let { (it.latitude * 2000).toInt() to (it.longitude * 2000).toInt() } // ~50 m steps
+    LaunchedEffect(on, cameras, pins, roughly) {
+        val l = location
+        state.setGeoItems(if (!on || l == null) emptyList() else geoItems(l.latitude, l.longitude, cameras.values, pins))
+    }
+}
+
+private fun geoItems(lat: Double, lon: Double, cameras: Collection<Camera>, pins: List<EstimatedSource>): List<GeoItem> {
+    fun near(a: Double, b: Double) = Geo.distance(lat, lon, a, b) <= ITEMS_WITHIN_M
+    val cams = cameras.filter { near(it.lat, it.lon) }.map { c ->
+        GeoItem(
+            c.id,
+            c.lat,
+            c.lon,
+            c.kind.label.substringBefore(" (") + if (c.isUserAdded) " (yours)" else "",
+            c.kind.color,
+            if (c.kind == CameraKind.GUARD) 1.5f else CAMERA_HEIGHT_M,
+            ArLayer.CAMERAS
+        )
+    }
+    val logged = pins.mapNotNull { p ->
+        val la = p.estimate.lat ?: return@mapNotNull null
+        val lo = p.estimate.lon ?: return@mapNotNull null
+        if (!near(la, lo)) return@mapNotNull null
+        GeoItem("log/${p.summary.id}", la, lo, logLabel(p.summary), LOGGED_COLOR, 1.2f, ArLayer.LOGGED)
+    }
+    return cams + logged
+}
+
+/** Map-layer status and the cell HUD under the top bar. */
+@Composable
+private fun StatusChips(state: ArState, cells: List<CellReading>?) {
+    val overlay by state.overlay.collectAsStateWithLifecycle()
+    overlay.geoStatus?.let { Chip(it, Neon.TextDim) }
+    if (cells != null) {
+        val serving = cells.firstOrNull()
+        if (serving == null) {
+            Chip("CELL · no mobile signal readings (no SIM, airplane mode or not allowed)", Neon.TextDim)
+        } else {
+            val neighbours = cells.size - cells.count { it.registered }
+            Row(
+                Modifier
+                    .background(Neon.Panel, RoundedCornerShape(10.dp))
+                    .border(1.dp, Neon.Line, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Filled.SignalCellularAlt, null, tint = heatColor(Cells.strength(serving.dbm)), modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "CELL · ${Cells.summary(serving)}" + if (neighbours > 0) " · $neighbours nearby" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = heatColor(Cells.strength(serving.dbm))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String, color: Color) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        modifier = Modifier
+            .background(Neon.Panel, RoundedCornerShape(10.dp))
+            .border(1.dp, Neon.Line, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ArLayersSheet(layers: Set<ArLayer>, onToggle: (ArLayer) -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Neon.PanelSolid) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("SHOW IN AR", style = HudTitle, color = Neon.Cyan)
+            Spacer(Modifier.height(4.dp))
+            ArLayer.entries.forEach { layer ->
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        onToggle(layer)
+                    }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(layer.label, style = MaterialTheme.typography.bodyLarge)
+                        Text(layer.detail, style = MaterialTheme.typography.bodySmall, color = Neon.TextDim)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = layer in layers,
+                        onCheckedChange = { onToggle(layer) },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Neon.Cyan, checkedThumbColor = Neon.Ink)
+                    )
+                }
+            }
+            Text(
+                "Cameras and logged signals are placed using GPS and the compass, so they can be several metres " +
+                    "or a few degrees off. They line up better after you've moved around for a bit.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Neon.TextDim,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+    }
+}
+
+private const val CELL_REFRESH_MS = 3_000L
+private const val RELOAD_AFTER_M = 150.0
+private const val ITEMS_WITHIN_M = 200.0
+private const val CAMERA_HEIGHT_M = 3f
+private const val LOGGED_COLOR = 0xFFFF2A6D

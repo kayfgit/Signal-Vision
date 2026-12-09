@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.navigationBars)) {
                         when (tab) {
                             Tab.SIGNALS -> SignalsScreen(signalsVm, onAbout = { showAbout = true })
-                            Tab.AR -> ArScreen(signalsVm)
+                            Tab.AR -> ArScreen(signalsVm, mapVm, logVm)
                             Tab.MAP -> MapScreen(mapVm, logVm, onAbout = { showAbout = true })
                             Tab.OPTICAL -> DetectScreen(detectVm)
                         }
