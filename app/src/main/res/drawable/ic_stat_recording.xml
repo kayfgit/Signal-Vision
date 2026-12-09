@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon while recording: a dot inside radio waves. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,9.5a2.5,2.5 0,1 0,0 5a2.5,2.5 0,1 0,0 -5z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7.05,7.05l-1.42,-1.42C4.01,7.26 3,9.51 3,12s1.01,4.74 2.63,6.37l1.42,-1.42C5.79,15.68 5,13.93 5,12s0.79,-3.68 2.05,-4.95zM18.37,5.63l-1.42,1.42C18.21,8.32 19,10.07 19,12s-0.79,3.68 -2.05,4.95l1.42,1.42C19.99,16.74 21,14.49 21,12s-1.01,-4.74 -2.63,-6.37z" />
+</vector>

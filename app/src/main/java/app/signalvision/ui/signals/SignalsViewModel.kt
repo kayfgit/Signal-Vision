@@ -8,12 +8,11 @@ import app.signalvision.data.BleScanner
 import app.signalvision.data.WifiScanner
 import app.signalvision.signals.Finder
 import app.signalvision.signals.RssiSample
+import app.signalvision.signals.SignalHub
 import app.signalvision.signals.SignalKind
 import app.signalvision.signals.SignalSource
-import app.signalvision.signals.SignalStore
 import app.signalvision.signals.Suspicion
 import app.signalvision.signals.Trend
-import app.signalvision.signals.VendorDb
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,15 +38,10 @@ class SignalsViewModel(app: Application) : AndroidViewModel(app) {
         val msSinceSeen: Long
     )
 
-    private val vendors = runCatching {
-        app.assets.open("vendors.tsv").bufferedReader().use { VendorDb.parse(it.readText()) }
-    }.getOrDefault(VendorDb.EMPTY)
-    private val store = SignalStore(vendors)
-
-    private val wifi = WifiScanner(app, onResults = { store.addAll(it) }, onConnected = { store.setConnected(it) })
-    private val ble = BleScanner(app) { store.add(it) }
-    val wifiState: StateFlow<WifiScanner.State> = wifi.state
-    val bleState: StateFlow<BleScanner.State> = ble.state
+    private val hub = SignalHub.get(app)
+    private val store = hub.store
+    val wifiState: StateFlow<WifiScanner.State> = hub.wifiState
+    val bleState: StateFlow<BleScanner.State> = hub.bleState
 
     private val _sources = MutableStateFlow<List<SignalSource>>(emptyList())
     val sources: StateFlow<List<SignalSource>> = _sources.asStateFlow()
@@ -65,13 +59,12 @@ class SignalsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun start() {
         if (tickJob != null) return
-        wifi.start(viewModelScope) {
+        hub.acquire(USER) {
             // The connected network is read every second anyway; others need scans, which Android limits.
             val tracked = _selectedId.value?.let { id -> _sources.value.find { it.id == id } }
             val needsScans = tracked?.kind == SignalKind.WIFI && !tracked.connected
-            if (needsScans && wifi.state.value != WifiScanner.State.THROTTLED) FINDER_WIFI_INTERVAL_MS else WIFI_INTERVAL_MS
+            if (needsScans && hub.wifiState.value != WifiScanner.State.THROTTLED) FINDER_WIFI_INTERVAL_MS else WIFI_INTERVAL_MS
         }
-        ble.start()
         tickJob = viewModelScope.launch {
             while (isActive) {
                 tick()
@@ -83,20 +76,18 @@ class SignalsViewModel(app: Application) : AndroidViewModel(app) {
     fun stop() {
         tickJob?.cancel()
         tickJob = null
-        wifi.stop()
-        ble.stop()
+        hub.release(USER)
     }
 
     /** After the user fixed something (permission, Bluetooth, location). */
     fun restart() {
-        stop()
-        start()
+        if (tickJob == null) start() else hub.restart()
     }
 
     fun select(id: String?) {
         _selectedId.value = id
         _finder.value = null
-        if (id?.startsWith(SignalKind.WIFI.name) == true) wifi.scanNow()
+        if (id?.startsWith(SignalKind.WIFI.name) == true) hub.scanNow()
         tick()
     }
 
@@ -147,6 +138,7 @@ class SignalsViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() = stop()
 
     companion object {
+        private const val USER = "signals-screen"
         const val TICK_MS = 500L
         const val WIFI_INTERVAL_MS = 30_000L
         const val FINDER_WIFI_INTERVAL_MS = 5_000L

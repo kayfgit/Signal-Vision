@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * Plain Android LocationManager tracking (no Google Play Services needed).
  * Keeps the best recent fix from the fused / GPS / network providers.
  */
-class LocationTracker(context: Context) {
+class LocationTracker(context: Context, private val intervalMs: Long = 2_000L, private val minDistanceM: Float = 2f) {
     private val appContext = context.applicationContext
     private val manager = appContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val _location = MutableStateFlow<Location?>(null)
@@ -46,7 +46,7 @@ class LocationTracker(context: Context) {
 
         providers.forEach { p ->
             runCatching { manager.getLastKnownLocation(p) }.getOrNull()?.let(::offer)
-            runCatching { manager.requestLocationUpdates(p, 2_000L, 2f, listener, Looper.getMainLooper()) }
+            runCatching { manager.requestLocationUpdates(p, intervalMs, minDistanceM, listener, Looper.getMainLooper()) }
         }
     }
 
