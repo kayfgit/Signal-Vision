@@ -34,6 +34,32 @@ class SourceModelTest {
         assertTrue(fit.rmsDb < 3f)
     }
 
+    @Test fun findsASourceInsideTheWalkedAreaDespiteNoise() {
+        val inside = Vec3(0.4f, 1.0f, -0.6f)
+        val rnd = Random(3)
+        val readings = (0 until 80).map {
+            val p = Vec3(rnd.nextFloat() * 4f - 2f, 1.2f + rnd.nextFloat() * 0.3f, rnd.nextFloat() * 4f - 2f)
+            Reading(p, (-45f - 25f * log10(maxOf(p.distanceTo(inside), 0.3f)) + rnd.nextInt(-4, 5)).toInt())
+        }
+        val fit = SourceModel.fit(readings)!!
+        val horizontal = Vec3(fit.position.x, 0f, fit.position.z).distanceTo(Vec3(inside.x, 0f, inside.z))
+        assertTrue("horizontal error $horizontal m", horizontal < 0.6f)
+    }
+
+    @Test fun aFullTrailFitsQuickly() {
+        // 400 readings over a 6×6 m flat: the most the trail keeps. Runs in the background about once a second.
+        val rnd = Random(11)
+        val readings = (0 until 400).map {
+            val p = Vec3(rnd.nextFloat() * 6f - 3f, 1.3f, rnd.nextFloat() * 6f - 3f)
+            Reading(p, (-40f - 25f * log10(p.distanceTo(source))).toInt() + rnd.nextInt(-3, 4))
+        }
+        SourceModel.fit(readings) // warm up
+        val start = System.nanoTime()
+        assertNotNull(SourceModel.fit(readings))
+        val ms = (System.nanoTime() - start) / 1_000_000
+        assertTrue("took $ms ms", ms < 1500) // generous: CI machines vary
+    }
+
     @Test fun predictionsFallWithDistance() {
         val fit = SourceModel.fit(walk(noiseDb = 0))!!
         val here = Vec3(0f, 1.3f, 0f)
