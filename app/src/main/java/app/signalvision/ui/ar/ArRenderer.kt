@@ -3,12 +3,16 @@ package app.signalvision.ui.ar
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.view.Display
+import app.signalvision.ar.SignalField
+import app.signalvision.ar.SurfaceCloud
 import app.signalvision.ar.Vec3
+import com.google.ar.core.Frame
 import com.google.ar.core.Session
 import com.google.ar.core.TrackingFailureReason
 import com.google.ar.core.TrackingState
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.min
 
 /** What the AR overlay needs from one camera frame. */
 class ArFrame(
@@ -22,16 +26,39 @@ class ArFrame(
     val forward: Vec3,
     val up: Vec3,
     val width: Int,
-    val height: Int
+    val height: Int,
+    /** Surface dots found so far. */
+    val surfaces: Int
 )
 
+/** Where the dot colours come from: replaced (not changed) whenever the estimate updates. */
+interface SurfaceColours {
+    val field: SignalField
+}
+
 /**
- * Runs on the GL thread: feeds ARCore, draws the camera image and reports the phone's pose for each
- * frame. The signal overlay itself is drawn by Compose on top.
+ * Runs on the GL thread: feeds ARCore, draws the camera image, collects the surface dots and draws them
+ * coloured by [colours], and reports the phone's pose for each frame. Labels and markers are drawn by
+ * Compose on top.
  */
-internal class ArRenderer(private val display: () -> Display?, private val onFrame: (ArFrame) -> Unit) : GLSurfaceView.Renderer {
+internal class ArRenderer(
+    private val display: () -> Display?,
+    private val colours: SurfaceColours,
+    private val onFrame: (ArFrame) -> Unit
+) : GLSurfaceView.Renderer {
 
     @Volatile var session: Session? = null
+
+    /** Whether the session has ARCore depth turned on (dense dots) or only feature points (sparse). */
+    @Volatile var useDepth = false
+
+    @Volatile private var clearRequested = false
+
+    private val cloud = SurfaceCloud()
+    private val scanner = SurfaceScanner(cloud)
+    private val dots = PointCloudRenderer(cloud)
+    private var sweepField: SignalField? = null
+    private var sweepCursor = 0
 
     private val background = BackgroundRenderer()
     private var textureBoundTo: Session? = null
@@ -45,7 +72,13 @@ internal class ArRenderer(private val display: () -> Display?, private val onFra
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         background.create()
+        dots.create()
         textureBoundTo = null
+    }
+
+    /** Forgets the surface dots, e.g. for a new session whose world coordinates don't match. */
+    fun clearSurfaces() {
+        clearRequested = true
     }
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
@@ -90,6 +123,8 @@ internal class ArRenderer(private val display: () -> Display?, private val onFra
             val y = pose.yAxis
             forward = Vec3(-z[0], -z[1], -z[2]) // the camera looks along -Z
             up = Vec3(y[0], y[1], y[2])
+            updateSurfaces(frame)
+            dots.draw(view, proj, height)
         }
         val hint = when {
             tracking -> null
@@ -104,6 +139,32 @@ internal class ArRenderer(private val display: () -> Display?, private val onFra
 
             else -> "Tracking stopped."
         }
-        onFrame(ArFrame(tracking, hint, view.copyOf(), proj.copyOf(), position, forward, up, width, height))
+        onFrame(ArFrame(tracking, hint, view.copyOf(), proj.copyOf(), position, forward, up, width, height, cloud.count))
+    }
+
+    private fun updateSurfaces(frame: Frame) {
+        if (clearRequested) {
+            clearRequested = false
+            cloud.clear()
+            sweepCursor = 0
+        }
+        val before = cloud.count
+        scanner.ingest(frame, useDepth)
+        val field = colours.field
+        if (field !== sweepField) {
+            // A new estimate: recolour everything, a slice per frame so the view stays smooth.
+            sweepField = field
+            sweepCursor = 0
+        }
+        cloud.recolor(before, cloud.count, field::strengthAt)
+        if (sweepCursor < before) {
+            val end = min(before, sweepCursor + RECOLOR_PER_FRAME)
+            cloud.recolor(sweepCursor, end, field::strengthAt)
+            sweepCursor = end
+        }
+    }
+
+    private companion object {
+        const val RECOLOR_PER_FRAME = 6000
     }
 }

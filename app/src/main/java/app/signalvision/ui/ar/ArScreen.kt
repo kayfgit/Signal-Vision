@@ -7,6 +7,7 @@ import android.opengl.GLSurfaceView
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -35,6 +36,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Wifi
@@ -75,6 +77,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.signalvision.ar.FitProblem
 import app.signalvision.signals.Finder
 import app.signalvision.signals.SignalKind
 import app.signalvision.signals.SignalSource
@@ -101,9 +104,19 @@ internal fun heatColor(strength: Float): Color = if (strength < 0.5f) {
     lerp(Neon.Yellow, Neon.Green, (strength - 0.5f) * 2f)
 }
 
+/** Surface dot colours, matching the dot shader: pale (none or weak) → cyan → green → yellow (strong). */
+internal fun dotColor(strength: Float): Color = when {
+    strength < 0.33f -> lerp(DotPale, Neon.Cyan, strength / 0.33f)
+    strength < 0.66f -> lerp(Neon.Cyan, Neon.Green, (strength - 0.33f) / 0.33f)
+    else -> lerp(Neon.Green, Neon.Yellow, ((strength - 0.66f) / 0.34f).coerceAtMost(1f))
+}
+
+private val DotPale = Color(0xFFCCE0F2)
+
 /** Outcome of trying to start ARCore. */
 private sealed interface ArStart {
-    data class Ready(val session: Session) : ArStart
+    /** [depth]: the phone can measure depth, so walls fill with dots (otherwise only textured spots do). */
+    data class Ready(val session: Session, val depth: Boolean) : ArStart
     data object InstallRequested : ArStart
     data class Failed(val message: String) : ArStart
 }
@@ -114,16 +127,18 @@ private fun startAr(activity: Activity, userRequestedInstall: Boolean): ArStart 
 
         else -> {
             val session = Session(activity)
+            val depth = session.isDepthModeSupported(Config.DepthMode.AUTOMATIC)
             session.configure(
                 Config(session).apply {
                     updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
                     focusMode = Config.FocusMode.AUTO
-                    // Only the phone's motion is needed: no planes, light or depth (saves battery).
+                    // Depth (where supported) finds the surfaces; planes and lighting aren't needed.
+                    depthMode = if (depth) Config.DepthMode.AUTOMATIC else Config.DepthMode.DISABLED
                     planeFindingMode = Config.PlaneFindingMode.DISABLED
                     lightEstimationMode = Config.LightEstimationMode.DISABLED
                 }
             )
-            ArStart.Ready(session)
+            ArStart.Ready(session, depth)
         }
     }
 } catch (_: UnavailableUserDeclinedInstallationException) {
@@ -155,7 +170,7 @@ fun ArScreen(signals: SignalsViewModel) {
     }
 
     val state = remember { ArState(signals::latest) }
-    val renderer = remember { ArRenderer({ ContextCompat.getDisplayOrDefault(context) }, state::onFrame) }
+    val renderer = remember { ArRenderer({ ContextCompat.getDisplayOrDefault(context) }, state, state::onFrame) }
     val glView = remember {
         GLSurfaceView(context).apply {
             preserveEGLContextOnPause = true
@@ -166,6 +181,7 @@ fun ArScreen(signals: SignalsViewModel) {
         }
     }
     var session by remember { mutableStateOf<Session?>(null) }
+    var depthOn by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var installRequested by remember { mutableStateOf(false) }
 
@@ -173,7 +189,11 @@ fun ArScreen(signals: SignalsViewModel) {
     LifecycleResumeEffect(hasCamera) {
         if (hasCamera && activity != null && error == null && session == null) {
             when (val r = startAr(activity, userRequestedInstall = !installRequested)) {
-                is ArStart.Ready -> session = r.session
+                is ArStart.Ready -> {
+                    session = r.session
+                    depthOn = r.depth
+                    renderer.useDepth = r.depth
+                }
 
                 ArStart.InstallRequested -> installRequested = true
 
@@ -185,6 +205,7 @@ fun ArScreen(signals: SignalsViewModel) {
             try {
                 s.resume()
                 state.clear()
+                renderer.clearSurfaces()
                 renderer.session = s
                 glView.onResume()
             } catch (_: CameraNotAvailableException) {
@@ -204,6 +225,7 @@ fun ArScreen(signals: SignalsViewModel) {
         onDispose {
             renderer.session = null
             session?.close()
+            state.close()
         }
     }
 
@@ -218,6 +240,7 @@ fun ArScreen(signals: SignalsViewModel) {
     }
     val target = sources.find { it.id == targetId }
     var picking by remember { mutableStateOf(false) }
+    val showReadings by state.showReadings.collectAsStateWithLifecycle()
 
     Box(Modifier.fillMaxSize().background(Neon.Ink)) {
         when {
@@ -242,11 +265,23 @@ fun ArScreen(signals: SignalsViewModel) {
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TargetBar(target, targetId != null, onPick = { picking = true }, onClear = state::clear)
+            TargetBar(
+                target,
+                targetId != null,
+                showReadings,
+                onPick = { picking = true },
+                onToggleReadings = state::toggleReadings,
+                onClear = state::clear
+            )
         }
 
         if (hasCamera && error == null) {
-            Legend(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp), state, target)
+            Legend(
+                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp),
+                state,
+                target,
+                depthOn
+            )
         }
     }
 
@@ -259,7 +294,14 @@ fun ArScreen(signals: SignalsViewModel) {
 }
 
 @Composable
-private fun TargetBar(target: SignalSource?, hasTarget: Boolean, onPick: () -> Unit, onClear: () -> Unit) {
+private fun TargetBar(
+    target: SignalSource?,
+    hasTarget: Boolean,
+    showReadings: Boolean,
+    onPick: () -> Unit,
+    onToggleReadings: () -> Unit,
+    onClear: () -> Unit
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -286,7 +328,14 @@ private fun TargetBar(target: SignalSource?, hasTarget: Boolean, onPick: () -> U
                 overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(onClick = onClear) { Icon(Icons.Filled.DeleteSweep, "Clear the orbs", tint = Neon.TextDim) }
+        IconButton(onClick = onToggleReadings) {
+            Icon(
+                Icons.Filled.BubbleChart,
+                if (showReadings) "Hide the readings" else "Show where each reading was taken",
+                tint = if (showReadings) Neon.Yellow else Neon.TextDim
+            )
+        }
+        IconButton(onClick = onClear) { Icon(Icons.Filled.DeleteSweep, "Start over: forget the readings", tint = Neon.TextDim) }
         IconButton(onClick = onPick) { Icon(Icons.Filled.SwapHoriz, "Pick another signal", tint = Neon.Cyan) }
     }
 }
@@ -298,11 +347,11 @@ private fun ArOverlayLayer(state: ArState) {
     val overlay by state.overlay.collectAsStateWithLifecycle()
     val measurer = rememberTextMeasurer()
     val labelStyle = remember { TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
-    val pulse by rememberInfiniteTransition(label = "peak").animateFloat(
-        initialValue = 0.6f,
+    val wave by rememberInfiniteTransition(label = "source").animateFloat(
+        initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "pulse"
+        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart),
+        label = "wave"
     )
     Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
@@ -319,18 +368,22 @@ private fun ArOverlayLayer(state: ArState) {
                 val shine = Offset(o.x - o.radius * 0.3f, o.y - o.radius * 0.3f)
                 drawCircle(Color.White.copy(alpha = 0.5f), radius = o.radius * 0.25f, center = shine)
             }
-            overlay.peak?.let { p ->
-                val c = Neon.Green
-                val text = "SIGNAL PEAK · ${p.rssi} dBm · ${"%.1f".format(p.distanceMeters)} m"
+            overlay.source?.let { p ->
+                val c = Neon.Magenta
                 if (p.onScreen) {
-                    val r = 34.dp.toPx() * pulse
-                    drawCircle(c, radius = r, center = Offset(p.x, p.y), style = Stroke(3.dp.toPx()))
-                    drawCircle(c.copy(alpha = 0.25f), radius = r * 0.5f, center = Offset(p.x, p.y))
-                    val t = measurer.measure(text, labelStyle.copy(color = c))
-                    drawText(t, topLeft = Offset(p.x - t.size.width / 2f, p.y + r + 6.dp.toPx()))
+                    // Rings rippling out from the likely source.
+                    val maxR = 56.dp.toPx()
+                    for (i in 0 until 3) {
+                        val t = (wave + i / 3f) % 1f
+                        drawCircle(c.copy(alpha = 1f - t), radius = maxR * t, center = Offset(p.x, p.y), style = Stroke(2.5.dp.toPx()))
+                    }
+                    drawCircle(c, radius = 5.dp.toPx(), center = Offset(p.x, p.y))
+                    val t = measurer.measure("LIKELY SOURCE · ${"%.1f".format(p.distanceMeters)} m", labelStyle.copy(color = c))
+                    drawText(t, topLeft = Offset(p.x - t.size.width / 2f, p.y + maxR * 0.6f + 8.dp.toPx()))
                 } else {
-                    // Arrow at the screen edge pointing to the peak.
+                    // Arrow at the screen edge pointing to the source.
                     val len = 26.dp.toPx()
+                    val alpha = 0.6f + 0.4f * (1f - wave)
                     rotate(Math.toDegrees(p.angle.toDouble()).toFloat(), Offset(p.x, p.y)) {
                         val path = Path().apply {
                             moveTo(p.x + len, p.y)
@@ -338,9 +391,9 @@ private fun ArOverlayLayer(state: ArState) {
                             lineTo(p.x - len * 0.6f, p.y + len * 0.7f)
                             close()
                         }
-                        drawPath(path, c.copy(alpha = pulse))
+                        drawPath(path, c.copy(alpha = alpha))
                     }
-                    val t = measurer.measure("PEAK ${"%.1f".format(p.distanceMeters)} m", labelStyle.copy(color = c))
+                    val t = measurer.measure("SOURCE ${"%.1f".format(p.distanceMeters)} m", labelStyle.copy(color = c))
                     val back = 44.dp.toPx()
                     val lx = (p.x - cos(p.angle) * back - t.size.width / 2f).coerceIn(4f, size.width - t.size.width - 4f)
                     val ly = (p.y - sin(p.angle) * back - t.size.height / 2f).coerceIn(4f, size.height - t.size.height - 4f)
@@ -373,7 +426,7 @@ private fun ArOverlayLayer(state: ArState) {
 }
 
 @Composable
-private fun Legend(modifier: Modifier, state: ArState, target: SignalSource?) {
+private fun Legend(modifier: Modifier, state: ArState, target: SignalSource?, depthOn: Boolean) {
     val overlay by state.overlay.collectAsStateWithLifecycle()
     Column(
         modifier
@@ -384,34 +437,29 @@ private fun Legend(modifier: Modifier, state: ArState, target: SignalSource?) {
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("WEAK", style = MaterialTheme.typography.labelSmall, color = Neon.TextDim)
+            Text("NONE", style = MaterialTheme.typography.labelSmall, color = Neon.TextDim)
             Spacer(Modifier.width(8.dp))
             Box(
                 Modifier
                     .weight(1f)
                     .height(8.dp)
-                    .background(Brush.horizontalGradient(listOf(heatColor(0f), heatColor(0.5f), heatColor(1f))), RoundedCornerShape(4.dp))
+                    .background(
+                        Brush.horizontalGradient(listOf(dotColor(0f), dotColor(0.33f), dotColor(0.66f), dotColor(1f))),
+                        RoundedCornerShape(4.dp)
+                    )
             )
             Spacer(Modifier.width(8.dp))
             Text("STRONG", style = MaterialTheme.typography.labelSmall, color = Neon.TextDim)
         }
-        Text(
-            when {
-                target == null -> "Pick a signal at the top. Your own Wi-Fi network updates fastest; Bluetooth devices update often too."
-
-                overlay.orbCount == 0 -> "Walk slowly with the phone pointed ahead. Each reading leaves a coloured orb in the room."
-
-                overlay.peak == null ->
-                    "${overlay.orbCount} readings. Keep walking around the area (at least a couple of metres) " +
-                        "to find where it peaks."
-
-                else ->
-                    "${overlay.orbCount} readings. The green ring marks where the signal was strongest so far: " +
-                        "walk around it, not just towards it."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = Neon.TextDim
-        )
+        Text(legendText(overlay, target, depthOn), style = MaterialTheme.typography.bodySmall, color = Neon.TextDim)
+        val err = overlay.fitErrorDb
+        if (err != null && err > NOISY_FIT_DB) {
+            Text(
+                "The readings are noisy (walls or people in the way?), so treat the location as rough.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Neon.Yellow
+            )
+        }
         if (target != null && target.kind == SignalKind.WIFI && !target.connected) {
             Text(
                 "Networks you aren't connected to only update every few scans (Android limits Wi-Fi scans).",
@@ -420,6 +468,35 @@ private fun Legend(modifier: Modifier, state: ArState, target: SignalSource?) {
             )
         }
     }
+}
+
+private const val NOISY_FIT_DB = 8f
+private const val FEW_SURFACES = 400
+
+private fun legendText(o: ArOverlay, target: SignalSource?, depthOn: Boolean): String = when {
+    target == null -> "Pick a signal at the top. Your own Wi-Fi network updates fastest; Bluetooth devices update often too."
+
+    o.surfaces < FEW_SURFACES -> if (depthOn) {
+        "Sweep the camera slowly over the walls, floor and furniture. They fill up with dots."
+    } else {
+        "Sweep the camera slowly over the room. This phone has no depth sensing, so dots only stick to detailed, textured spots."
+    }
+
+    o.problem == FitProblem.TOO_FEW_READINGS ->
+        "${o.readings} readings. Walk around slowly: dots near where you've been light up first."
+
+    o.problem == FitProblem.AREA_TOO_SMALL ->
+        "${o.readings} readings. Walk a few metres around the room so the app can work out where the signal comes from."
+
+    o.problem == FitProblem.WALK_SIDEWAYS ->
+        "You've walked in a straight line. Step to the side too, so the app can tell which side the signal comes from."
+
+    o.problem == FitProblem.SIGNAL_TOO_FLAT ->
+        "The signal hardly changes here. Walk further, towards and away from where you think it is."
+
+    else ->
+        "Colours are predicted from ${o.readings} readings (typically within ${"%.0f".format(o.fitErrorDb ?: 0f)} dB). " +
+            "The rings mark the likely source: walk around it to sharpen the estimate."
 }
 
 @Composable
