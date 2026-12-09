@@ -4,12 +4,12 @@
 - An Android app that shows the invisible signals around you: the Wi-Fi networks and Bluetooth devices nearby, how strong they are in the room (through the camera, in AR), and infrared light.
 - Signals that look like they come from cameras are flagged, and a map shows the cameras volunteers have mapped on OpenStreetMap.
 - It only listens: it never connects to devices or networks, and everything stays on the phone.
-- Steps 1–3 of the plan in [docs/HANDOFF.md](docs/HANDOFF.md) are done, plus a first AR view. Next: signal logging and heatmaps.
+- Steps 1–3 of the plan in [docs/HANDOFF.md](docs/HANDOFF.md) are done, plus an AR view. Next: signal logging and heatmaps.
 - To try it, install the APK from the latest CI run (or build it yourself, see below).
 
 ---
 
-## Features (v0.4.0)
+## Features (v0.5.0)
 
 The app has four tabs.
 
@@ -21,9 +21,12 @@ The app has four tabs.
   - Tap a signal for the hot/cold finder: gauge, ticks that speed up as you get closer, warmer/colder, rough distance.
   - Only sees devices that broadcast their own network or Bluetooth signal; Wi-Fi is limited to ~4 scans per 2 minutes
     by Android (Developer options › "Wi-Fi scan throttling" off makes it faster). The connected network is read every second.
-- **AR view** (ARCore): pick a signal and walk around. Each reading leaves a coloured orb in the room (red weak,
-  green strong), and after a couple of metres a ring marks where the signal peaked (an arrow at the screen edge when
-  it's out of view). Works best with your own Wi-Fi network or a Bluetooth device, which update often.
+- **AR view** (ARCore): the room's surfaces fill with little dots (densely on phones with ARCore depth). Pick a
+  signal and walk around: dots go from pale (none or weak) to cyan, green and yellow (strong), and rippling rings mark
+  where the signal most likely comes from (an arrow at the screen edge when it's out of view). The phone can only
+  measure where it is, so wall colours are *predicted* by a radio model fitted to your readings, which also lets it
+  point to sources across the room or behind a wall. Works best with your own Wi-Fi network or a Bluetooth device,
+  which update often. A toggle shows where each reading was taken.
 - **Map**: MapLibre with free [OpenFreeMap](https://openfreemap.org) vector tiles (no API key), with a layer of
   cameras mapped on OpenStreetMap (`man_made=surveillance`, `highway=speed_camera`), loaded for the visible area once you
   zoom in. Data from [QLever](https://qlever.dev/osm-planet), with the public Overpass API servers as a backup.
@@ -84,8 +87,9 @@ To refresh the camera vendor list, follow the instructions at the top of `tools/
 | Signal smoothing, history, expiry; hot/cold maths | `signals/SignalStore.kt`, `signals/Finder.kt` |
 | Wi-Fi and Bluetooth LE scanning (Android) | `data/WifiScanner.kt`, `data/BleScanner.kt` |
 | Signal scan screen and finder | `ui/signals/SignalsViewModel.kt`, `ui/signals/SignalsScreen.kt` |
-| AR maths (world → screen, edge arrows), signal orbs and peak estimate | `ar/ArMath.kt`, `ar/SignalTrail.kt` |
-| AR view: ARCore session, camera background (OpenGL), overlay, signal picker | `ui/ar/ArRenderer.kt`, `ui/ar/BackgroundRenderer.kt`, `ui/ar/ArState.kt`, `ui/ar/ArScreen.kt` |
+| AR maths (world → screen, edge arrows, depth pixel → world), readings along your walk | `ar/ArMath.kt`, `ar/DepthMath.kt`, `ar/SignalTrail.kt` |
+| Locating the source (path-loss fit), dot colours, surface dot store | `ar/SourceModel.kt`, `ar/SignalField.kt`, `ar/SurfaceCloud.kt` |
+| AR view: ARCore session, camera background and surface dots (OpenGL), depth scanning, overlay, signal picker | `ui/ar/ArRenderer.kt`, `ui/ar/BackgroundRenderer.kt`, `ui/ar/PointCloudRenderer.kt`, `ui/ar/SurfaceScanner.kt`, `ui/ar/ArState.kt`, `ui/ar/ArScreen.kt` |
 | Tabs | `ui/NavBar.kt`, `MainActivity.kt` |
 | Camera vendor list (generated, see below) | `app/src/main/assets/vendors.tsv`, `tools/gen_vendors.py` |
 
@@ -117,5 +121,5 @@ From [docs/HANDOFF.md](docs/HANDOFF.md):
 3. ~~Wi-Fi + BLE scanner with camera-vendor flagging and a hot/cold finder~~ (v0.3.0)
 4. GPS-tagged logging, heatmap and source-location estimates
 5. User-added cameras
-6. AR overlay with switchable layers (first version in v0.4.0: one signal at a time as orbs and a peak marker)
+6. AR overlay with switchable layers (v0.5.0: one signal at a time as coloured surface dots with a source estimate; readings layer toggle)
 7. Extras (ultrasound, UWB, SDR)
