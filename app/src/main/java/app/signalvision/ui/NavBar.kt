@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CenterFocusWeak
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.ViewInAr
@@ -36,7 +37,8 @@ enum class Tab(val label: String, val icon: ImageVector) {
     SIGNALS("SIGNALS", Icons.Filled.Sensors),
     AR("AR VIEW", Icons.Filled.ViewInAr),
     MAP("MAP", Icons.Filled.Map),
-    OPTICAL("IR / LENS", Icons.Filled.CenterFocusWeak)
+    OPTICAL("IR / LENS", Icons.Filled.CenterFocusWeak),
+    EXTRAS("EXTRAS", Icons.Filled.GraphicEq)
 }
 
 @Composable

@@ -29,6 +29,8 @@ import app.signalvision.ui.Tab
 import app.signalvision.ui.ar.ArScreen
 import app.signalvision.ui.detect.DetectScreen
 import app.signalvision.ui.detect.DetectViewModel
+import app.signalvision.ui.extras.ExtrasScreen
+import app.signalvision.ui.extras.ExtrasViewModel
 import app.signalvision.ui.log.SignalLogViewModel
 import app.signalvision.ui.signals.SignalsScreen
 import app.signalvision.ui.signals.SignalsViewModel
@@ -40,6 +42,7 @@ class MainActivity : ComponentActivity() {
     private val detectVm: DetectViewModel by viewModels()
     private val signalsVm: SignalsViewModel by viewModels()
     private val logVm: SignalLogViewModel by viewModels()
+    private val extrasVm: ExtrasViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -62,6 +65,7 @@ class MainActivity : ComponentActivity() {
                             Tab.AR -> ArScreen(signalsVm, mapVm, logVm)
                             Tab.MAP -> MapScreen(mapVm, logVm, onAbout = { showAbout = true })
                             Tab.OPTICAL -> DetectScreen(detectVm)
+                            Tab.EXTRAS -> ExtrasScreen(extrasVm)
                         }
                     }
                     NavBar(tab) { tab = it }
