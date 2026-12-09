@@ -24,6 +24,7 @@ import app.signalvision.log.UserCameraRow
 import java.io.File
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
+import kotlin.math.cos
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -110,6 +111,9 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
 
     private val allCameras = combine(repository.cameras, userCameras) { osm, mine -> if (mine.isEmpty()) osm else osm + mine }
 
+    /** Every loaded camera, OSM and yours, ignoring the map's layer filters (for the AR view). */
+    val everyCamera: StateFlow<Map<String, Camera>> = allCameras.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
     /** All loaded cameras that pass the layer filters. This is what the map draws. */
     val cameras: StateFlow<List<Camera>> = combine(allCameras, _settings) { all, s ->
         all.values.filter { it.kind in s.enabledKinds }
@@ -141,6 +145,21 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
         this.zoom = zoom
         saveCamera(bbox, zoom)
         scan(bbox, zoom, force = false, debounceMs = 450)
+    }
+
+    /** Quietly loads the mapped cameras around a point (for the AR view), from the cache when it's fresh. */
+    fun loadAround(lat: Double, lon: Double) {
+        val dLat = AROUND_M / 111_320.0
+        val dLon = dLat / cos(Math.toRadians(lat)).coerceAtLeast(0.01)
+        viewModelScope.launch {
+            try {
+                repository.ensureLoaded(BBox(lat - dLat, lon - dLon, lat + dLat, lon + dLon))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // No network: the AR view shows what's cached.
+            }
+        }
     }
 
     fun refresh() {
@@ -302,6 +321,9 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val MIN_SCAN_ZOOM = 12.5
+
+        /** How far around you the AR view loads mapped cameras. */
+        const val AROUND_M = 300.0
         private val tagsSerializer = MapSerializer(String.serializer(), String.serializer())
         private val USER_AGENT = "SignalVision/${BuildConfig.VERSION_NAME} (Android; OSM camera map)"
     }
