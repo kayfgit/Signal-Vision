@@ -28,7 +28,12 @@ import kotlinx.coroutines.launch
  * 2 minutes, so this scans at most every [intervalMs] and also uses results other apps triggered.
  * It only reads what networks broadcast; it never joins anything.
  */
-class WifiScanner(context: Context, private val onResults: (List<Observation>) -> Unit) {
+class WifiScanner(
+    context: Context,
+    private val onResults: (List<Observation>) -> Unit,
+    /** BSSID of the network the phone is connected to, or null. */
+    private val onConnected: (String?) -> Unit = {}
+) {
 
     enum class State { IDLE, SCANNING, THROTTLED, WIFI_OFF, LOCATION_OFF, NO_PERMISSION, UNSUPPORTED }
 
@@ -44,6 +49,7 @@ class WifiScanner(context: Context, private val onResults: (List<Observation>) -
     val lastScanAt: StateFlow<Long> = _lastScanAt.asStateFlow()
 
     private var job: Job? = null
+    private var linkJob: Job? = null
     private var registered = false
 
     private val receiver = object : BroadcastReceiver() {
@@ -70,11 +76,20 @@ class WifiScanner(context: Context, private val onResults: (List<Observation>) -
                 delay(intervalMs())
             }
         }
+        // The connected network's signal can be read any time, without the scan limit.
+        linkJob = scope.launch {
+            while (isActive) {
+                pollLink()
+                delay(LINK_POLL_MS)
+            }
+        }
     }
 
     fun stop() {
         job?.cancel()
         job = null
+        linkJob?.cancel()
+        linkJob = null
         if (registered) {
             runCatching { app.unregisterReceiver(receiver) }
             registered = false
@@ -113,6 +128,31 @@ class WifiScanner(context: Context, private val onResults: (List<Observation>) -
         onResults(results.map(::toObservation))
     }
 
+    // getConnectionInfo is deprecated in favour of a network callback, but still returns the signal
+    // (and, with location permission, the BSSID) and is far simpler for polling.
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private fun pollLink() {
+        val w = wifi ?: return
+        val info = if (hasPermission()) runCatching { w.connectionInfo }.getOrNull() else null
+        val bssid = info?.bssid?.takeIf { it != "02:00:00:00:00:00" && info.rssi > -127 }
+        onConnected(bssid)
+        if (info == null || bssid == null) return
+        val ssid = info.ssid?.removeSurrounding("\"")?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+        onResults(
+            listOf(
+                Observation(
+                    kind = SignalKind.WIFI,
+                    address = bssid,
+                    name = ssid,
+                    rssi = info.rssi,
+                    timeMs = android.os.SystemClock.elapsedRealtime(),
+                    frequencyMhz = info.frequency
+                )
+            )
+        )
+    }
+
     @Suppress("DEPRECATION") // ScanResult.SSID: the replacement (wifiSsid) needs API 33
     private fun toObservation(r: ScanResult) = Observation(
         kind = SignalKind.WIFI,
@@ -122,4 +162,8 @@ class WifiScanner(context: Context, private val onResults: (List<Observation>) -
         timeMs = r.timestamp / 1000, // microseconds since boot
         frequencyMhz = r.frequency
     )
+
+    companion object {
+        const val LINK_POLL_MS = 1_000L
+    }
 }
