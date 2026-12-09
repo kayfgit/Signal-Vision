@@ -66,6 +66,7 @@ internal class ArRenderer(
     private val scanner = SurfaceScanner(cloud)
     private val dots = PointCloudRenderer(cloud)
     private var sweepField: SignalField? = null
+    private val startNanos = System.nanoTime()
     private var sweepCursor = 0
 
     private val background = BackgroundRenderer()
@@ -133,7 +134,7 @@ internal class ArRenderer(
             up = Vec3(y[0], y[1], y[2])
             if (drawSurfaces) {
                 updateSurfaces(frame)
-                dots.draw(view, proj, height)
+                dots.draw(view, proj, height, clock())
             }
         }
         val irSpots = ir.onFrame(frame)
@@ -160,20 +161,23 @@ internal class ArRenderer(
             sweepCursor = 0
         }
         val before = cloud.count
-        scanner.ingest(frame, useDepth)
+        scanner.ingest(frame, useDepth, clock())
         val field = colours.field
         if (field !== sweepField) {
             // A new estimate: recolour everything, a slice per frame so the view stays smooth.
             sweepField = field
             sweepCursor = 0
         }
-        cloud.recolor(before, cloud.count, field::strengthAt)
+        cloud.recolor(before, cloud.count, field::levelAt)
         if (sweepCursor < before) {
             val end = min(before, sweepCursor + RECOLOR_PER_FRAME)
-            cloud.recolor(sweepCursor, end, field::strengthAt)
+            cloud.recolor(sweepCursor, end, field::levelAt)
             sweepCursor = end
         }
     }
+
+    /** Seconds since the renderer started (for dot flashes and the glow's pulse). */
+    private fun clock(): Float = (System.nanoTime() - startNanos) / 1e9f
 
     private companion object {
         const val RECOLOR_PER_FRAME = 6000

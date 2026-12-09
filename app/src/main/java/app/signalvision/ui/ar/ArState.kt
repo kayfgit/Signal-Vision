@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** What the AR view can show; each can be switched on and off. */
 enum class ArLayer(val label: String, val detail: String) {
-    SURFACES("Signal on surfaces", "Walls and furniture fill with dots coloured by the signal you picked"),
+    SURFACES("Signal on surfaces", "Surfaces near the strongest signal light up, marking where it comes from"),
     READINGS("Readings", "An orb where each reading was taken"),
     CAMERAS("Mapped cameras", "OpenStreetMap cameras and yours, up to 150 m away (placed by GPS and compass)"),
     LOGGED("Logged signals", "Where recorded signals probably are (from the map's signal log)"),
