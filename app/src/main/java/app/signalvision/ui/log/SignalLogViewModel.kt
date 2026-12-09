@@ -56,8 +56,12 @@ class SignalLogViewModel(app: Application) : AndroidViewModel(app) {
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** Estimated locations of every logged signal with enough readings (when the layer is on). */
-    val estimates: StateFlow<List<EstimatedSource>> = combine(_showAll, summaries) { on, list -> if (on) list else emptyList() }
+    private val arPinsWanted = MutableStateFlow(false)
+
+    /** Estimates for every logged signal with enough readings, while the map layer or the AR layer wants them. */
+    private val located: StateFlow<List<EstimatedSource>> = combine(_showAll, arPinsWanted, summaries) { on, ar, list ->
+        if (on || ar) list else emptyList()
+    }
         .debounce(3_000) // the log updates every 5 s while recording; no need to redo 80 fits more often
         .mapLatest { list ->
             list.filter { it.samples >= MIN_SAMPLES_FOR_LAYER }
@@ -66,6 +70,18 @@ class SignalLogViewModel(app: Application) : AndroidViewModel(app) {
         }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Estimated locations of every logged signal with enough readings (when the map layer is on). */
+    val estimates: StateFlow<List<EstimatedSource>> = combine(located, _showAll) { list, on -> if (on) list else emptyList() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The same estimates for the AR view's "logged signals" layer (while [setArPinsWanted] is on). */
+    val arPins: StateFlow<List<EstimatedSource>> = combine(located, arPinsWanted) { list, on -> if (on) list else emptyList() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setArPinsWanted(on: Boolean) {
+        arPinsWanted.value = on
+    }
 
     fun select(id: String?) {
         _selectedId.value = id
