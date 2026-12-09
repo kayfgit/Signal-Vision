@@ -214,6 +214,9 @@ class CameraMapController(
 
     // ---- camera moves ----
 
+    /** The point under the middle of the map (lat, lon). */
+    fun center(): Pair<Double, Double> = map.cameraPosition.target?.let { it.latitude to it.longitude } ?: (0.0 to 0.0)
+
     fun moveTo(lat: Double, lon: Double, zoom: Double, animate: Boolean = true) {
         val position = CameraPosition.Builder().target(LatLng(lat, lon)).zoom(zoom).build()
         val update = CameraUpdateFactory.newCameraPosition(position)
@@ -296,6 +299,7 @@ class CameraMapController(
             Feature.fromGeometry(Point.fromLngLat(c.lon, c.lat)).apply {
                 addStringProperty("id", c.id)
                 addStringProperty("kind", c.kind.key)
+                addBooleanProperty("user", c.isUserAdded)
             }
         }
         s.getSourceAs<GeoJsonSource>(SOURCE_CAMERAS)?.setGeoJson(FeatureCollection.fromFeatures(points))
@@ -474,8 +478,11 @@ class CameraMapController(
             CircleLayer(LAYER_POINTS, SOURCE_CAMERAS).withProperties(
                 circleColor(color),
                 circleRadius(interpolate(linear(), zoom(), stop(10, 2.5f), stop(16, 5.5f), stop(19, 8f))),
-                circleStrokeColor("#0A0E14".toColorInt()),
-                circleStrokeWidth(1.5f)
+                // Cameras you added get a white ring.
+                circleStrokeColor(
+                    Expression.switchCase(get("user"), Expression.color(Color.WHITE), Expression.color("#0A0E14".toColorInt()))
+                ),
+                circleStrokeWidth(Expression.switchCase(get("user"), literal(2.5f), literal(1.5f)))
             ).withFilter(unclustered)
         )
 

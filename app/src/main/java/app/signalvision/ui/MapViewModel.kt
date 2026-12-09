@@ -10,6 +10,7 @@ import app.signalvision.BuildConfig
 import app.signalvision.data.BBox
 import app.signalvision.data.Camera
 import app.signalvision.data.CameraDataException
+import app.signalvision.data.CameraDraft
 import app.signalvision.data.CameraFetcher
 import app.signalvision.data.CameraKind
 import app.signalvision.data.CameraRepository
@@ -17,9 +18,14 @@ import app.signalvision.data.Geo
 import app.signalvision.data.LocationTracker
 import app.signalvision.data.OverpassEndpoint
 import app.signalvision.data.QLeverEndpoint
+import app.signalvision.data.UserCameras
+import app.signalvision.log.SignalLogDb
+import app.signalvision.log.UserCameraRow
 import java.io.File
+import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,8 +33,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 
 enum class MapStyle(val label: String, val url: String) {
@@ -86,13 +96,27 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
     private val viewport = MutableStateFlow<BBox?>(null)
     private var zoom = 0.0
 
+    private val dao = SignalLogDb.get(app).dao()
+
+    /** Cameras you added, keyed like the OSM ones ("user/12"). */
+    val userCameras: StateFlow<Map<String, Camera>> = dao.userCameras()
+        .map { rows ->
+            rows.mapNotNull { r ->
+                runCatching { Json.decodeFromString(tagsSerializer, r.tagsJson) }.getOrNull()
+                    ?.let { Camera(UserCameras.id(r.rowId), r.lat, r.lon, it) }
+            }.associateBy { it.id }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    private val allCameras = combine(repository.cameras, userCameras) { osm, mine -> if (mine.isEmpty()) osm else osm + mine }
+
     /** All loaded cameras that pass the layer filters. This is what the map draws. */
-    val cameras: StateFlow<List<Camera>> = combine(repository.cameras, _settings) { all, s ->
+    val cameras: StateFlow<List<Camera>> = combine(allCameras, _settings) { all, s ->
         all.values.filter { it.kind in s.enabledKinds }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Count per kind of everything loaded, ignoring filters (for the layer sheet). */
-    val kindCounts: StateFlow<Map<CameraKind, Int>> = combine(repository.cameras, viewport) { all, vp ->
+    val kindCounts: StateFlow<Map<CameraKind, Int>> = combine(allCameras, viewport) { all, vp ->
         all.values.filter { vp == null || vp.contains(it.lat, it.lon) }.groupingBy { it.kind }.eachCount()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
@@ -100,7 +124,7 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
         if (vp == null) 0 else list.count { vp.contains(it.lat, it.lon) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
-    val selected: StateFlow<Camera?> = combine(repository.cameras, selectedId) { all, id ->
+    val selected: StateFlow<Camera?> = combine(allCameras, selectedId) { all, id ->
         id?.let { all[it] }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -166,6 +190,36 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
     fun select(id: String?) {
         selectedId.value = id
     }
+
+    // ---- cameras you added ----
+
+    /** Adds a camera, or updates [id]'s position and details. */
+    fun saveUserCamera(id: String?, lat: Double, lon: Double, draft: CameraDraft) {
+        val tags = UserCameras.toTags(draft, LocalDate.now().toString())
+        viewModelScope.launch(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val existing = id?.let(UserCameras::rowId)?.let { dao.userCamera(it) }
+            val row = UserCameraRow(
+                rowId = existing?.rowId ?: 0,
+                lat = lat,
+                lon = lon,
+                tagsJson = Json.encodeToString(tagsSerializer, tags),
+                created = existing?.created ?: now,
+                updated = now
+            )
+            val rowId = dao.saveUserCamera(row)
+            selectedId.value = UserCameras.id(if (existing != null) existing.rowId else rowId)
+        }
+    }
+
+    fun deleteUserCamera(id: String) {
+        val rowId = UserCameras.rowId(id) ?: return
+        if (selectedId.value == id) selectedId.value = null
+        viewModelScope.launch(Dispatchers.IO) { dao.deleteUserCamera(rowId) }
+    }
+
+    /** Your cameras as a GeoJSON file's text. */
+    fun exportUserCameras(): String = UserCameras.geoJson(userCameras.value.values.toList())
 
     // ---- settings ----
 
@@ -248,6 +302,7 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val MIN_SCAN_ZOOM = 12.5
+        private val tagsSerializer = MapSerializer(String.serializer(), String.serializer())
         private val USER_AGENT = "SignalVision/${BuildConfig.VERSION_NAME} (Android; OSM camera map)"
     }
 }
