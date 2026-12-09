@@ -31,6 +31,9 @@ data class Camera(
     /** Viewing directions in degrees (0 = north, clockwise). Empty if unknown. */
     val directions: List<Sector> = TagParser.directions(tags, kind)
 
+    /** Added by you on this phone (not from OpenStreetMap). */
+    val isUserAdded: Boolean get() = id.startsWith(UserCameras.ID_PREFIX)
+
     val osmType: String get() = id.substringBefore('/')
     val osmId: String get() = id.substringAfter('/')
     val osmUrl: String get() = "https://www.openstreetmap.org/$id"
