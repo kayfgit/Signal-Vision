@@ -62,7 +62,14 @@ class CellMonitor(context: Context) {
 
     private fun toReading(c: CellInfo): CellReading? {
         val reg = c.isRegistered
-        val op = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) c.cellIdentity.operatorAlphaShort?.toString() else null
+        val op = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> c.cellIdentity.operatorAlphaShort
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.P -> null
+            c is CellInfoLte -> c.cellIdentity.operatorAlphaShort
+            c is CellInfoWcdma -> c.cellIdentity.operatorAlphaShort
+            c is CellInfoGsm -> c.cellIdentity.operatorAlphaShort
+            else -> null
+        }?.toString()
         return when {
             c is CellInfoLte -> CellReading("LTE", c.cellSignalStrength.dbm, c.cellSignalStrength.level, reg, op)
 
