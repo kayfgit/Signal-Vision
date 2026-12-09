@@ -9,9 +9,9 @@
 
 ---
 
-## Features (v0.8.0)
+## Features (v0.9.0)
 
-The app has four tabs.
+The app has five tabs.
 
 - **Signals** (home): Wi-Fi networks and Bluetooth devices around you, strongest first.
   - Filters: all, Wi-Fi, Bluetooth, camera-like. Shows vendor, address ("private address" when randomised), band,
@@ -53,6 +53,17 @@ The app has four tabs.
   - *Lens · blink*: blinks the flashlight and keeps only reflections that blink with it.
   - *Lens · steady*: flashlight on, for small sharp steady reflections.
   - Known issue: marks too many reflective surfaces; it will be tuned after more testing. See [docs/DEVICE-TESTING.md](docs/DEVICE-TESTING.md).
+
+- **Extras** (experimental, each only listens):
+  - *Ultrasound*: listens with the microphone for steady near-ultrasonic tones (17.5–22 kHz), the kind used by
+    ad and retail tracking beacons. Waterfall, live spectrum, and a list of tones heard. Audio is analysed in memory
+    and never recorded. Many phone mics barely hear above 20 kHz.
+  - *Magnet*: magnetometer field strength in µT with a slowly adapting background and spike warning. Labelled low
+    reliability: steel and the phone itself move it too.
+  - *UWB*: says whether the phone has ultra-wideband and why apps can't scan for unknown UWB devices.
+  - *SDR*: with an RTL-SDR dongle on USB-OTG and the free "SDR driver" app (or rtl_tcp on your network): spectrum
+    around 433.92 / 868 / 915 MHz or any frequency, and an ADS-B decoder on 1090 MHz listing aircraft with callsign,
+    altitude and position. Receive only.
 
 See [CHANGELOG.md](CHANGELOG.md) for details.
 
@@ -128,6 +139,10 @@ Gradle 9.9 / AGP 9.5. Native Kotlin was chosen because later steps need low-leve
   pairs or sends anything to them, and the list (addresses included) stays in memory on the phone.
 - Recording is off until you start it. The signal log (signal addresses and names, strength, GPS position, time)
   is stored in a database on the phone only, excluded from backups, and can be deleted from the map's signal log.
+- Cameras you add stay on the phone (same database) unless you export them or add them to OpenStreetMap yourself.
+- The AR cell layer reads the signal strength the phone's modem already reports, in memory only.
+- Extras › Ultrasound analyses microphone audio in memory, about 85 ms at a time, and never records or sends it.
+  The microphone is only on while that section is open. The SDR only receives.
 - Vendor data: IEEE MAC registry via [oui-data](https://github.com/silverwind/oui-data) (BSD-2-Clause) and Bluetooth SIG
   company IDs via [bluetooth-numbers](https://github.com/koenvervloesem/bluetooth-numbers-database) (MIT).
 - Camera data © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/).
@@ -145,4 +160,4 @@ From [docs/HANDOFF.md](docs/HANDOFF.md):
 4. ~~GPS-tagged logging, heatmap and source-location estimates~~ (v0.6.0)
 5. ~~User-added cameras~~ (v0.7.0)
 6. ~~AR overlay with switchable layers~~ (v0.8.0: surfaces, readings, cameras, logged signals, IR, cell)
-7. Extras (ultrasound, UWB, SDR)
+7. ~~Extras (ultrasound, magnetometer, UWB, SDR)~~ (v0.9.0: LoRa is shown on the spectrum, not decoded)

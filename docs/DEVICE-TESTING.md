@@ -133,6 +133,21 @@ Outside near a mapped camera (or one you added in 0.7.0) works best.
 | L9 | Cell signal on | Chip "CELL · LTE · operator · -95 dBm · good · N nearby"; changes indoors vs by a window |
 | L10 | Airplane mode | Cell chip says no readings; nothing crashes |
 
+## Extras checklist
+
+| # | Test | Expected |
+| --- | --- | --- |
+| E1 | Extras tab, Ultrasound | Asks for the microphone; then a moving waterfall and a white spectrum line |
+| E2 | Play a 19 kHz test tone from another phone or a laptop (search "19 kHz tone") | Within ~1 s a magenta line at ~19.0 kHz and "1 STEADY TONE NOW"; listed under "heard since opening" |
+| E3 | Talk, clap, jingle keys | Nothing reported (not steady, mostly below the band) |
+| E4 | Switch to another tab and back | The mic stops while away (Android's mic indicator goes off) |
+| E5 | Magnet: hold the phone still, then bring a fridge magnet or speaker close | Number jumps, "BIG CHANGE HERE"; Reset background brings it back near 0 |
+| E6 | UWB | Says whether the phone has UWB (Pixel Pro / Galaxy Ultra models do) |
+| E7 | SDR without the driver app | "Start (USB dongle)" offers to get "SDR driver" |
+| E8 | SDR with a dongle + OTG + SDR driver, preset 433.92 | Driver asks for USB permission; "Receiving · R820T"; spectrum moves; a car key fob or doorbell shows a burst |
+| E9 | Aircraft · 1090 near a window | Within a few minutes aircraft with callsigns/altitudes; positions after a few messages (check one on a flight-tracking site) |
+| E10 | rtl_tcp on network (if you have a Pi/PC running rtl_tcp -a 0.0.0.0) | Connects with host and port, same as E8 |
+
 ## Tabs and look
 
 - Back from AR, Map or IR/Lens returns to Signals; back on Signals leaves the app (or closes the finder first).

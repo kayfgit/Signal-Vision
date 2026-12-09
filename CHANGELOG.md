@@ -4,6 +4,40 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2026-12-09
+
+**TL;DR**
+- New Extras tab with four experimental tools that only listen: ultrasound, magnet, UWB and radio (SDR).
+- Ultrasound listens with the microphone for the high-pitched tones (too high to hear) some ads and shops use to track phones, and shows any steady ones. Nothing is recorded.
+- Magnet shows the magnetic field and warns about big changes, clearly marked as unreliable. UWB tells you if your phone has it and why apps can't scan with it.
+- With a cheap RTL-SDR USB radio and the free "SDR driver" app, the SDR tool shows the radio spectrum (433, 868, 915 MHz…) and lists aircraft overhead from their ADS-B broadcasts.
+
+### Added
+- Extras tab (fifth tab) with Ultrasound, Magnet, UWB and SDR sections; sensors run only while their section is on
+  screen.
+- Ultrasound: 48 kHz audio (raw source where the phone offers it), 4096-point FFT (~11.7 Hz bins, ~85 ms blocks),
+  17.5–22 kHz band. Peaks ≥15 dB above the band's median are tracked; a tone is reported once heard in ≥8 blocks and
+  at least half of the last 16. Waterfall, live spectrum and "heard since opening" list. RECORD_AUDIO permission,
+  asked only when you open it.
+- Magnet: field magnitude in µT, slowly adapting background (spike at ±15 µT), history chart, reset.
+- UWB: hardware check (`android.hardware.uwb`) and an explanation.
+- SDR: rtl_tcp client (12-byte header, 5-byte commands, unsigned 8-bit I/Q) for the "SDR driver" app
+  (marto.rtl_tcp_andro, started with its `iqsrc://` intent) or rtl_tcp on the network. 1024-point averaged
+  spectrum; presets 1090 (ADS-B), 433.92, 868 and 915 MHz plus any frequency from 24 to 1766 MHz.
+- ADS-B at 2 MS/s: dump1090-style preamble detection and PPM bit slicing with frames spanning buffers, CRC-24,
+  DF17/18 callsign, altitude (25 ft), CPR global (even/odd within 10 s) and local (phone position) decoding, and an
+  aircraft list forgetting aircraft after 60 s. Tested with the known messages from "The 1090 Megahertz Riddle"
+  (KLM1023; 52.2572 N, 3.91937 E at 38,000 ft) and synthetic I/Q.
+
+### Changed
+- About text covers the microphone and SDR. Version 0.9.0 (versionCode 11).
+
+### Known issues
+- LoRa is visible on the spectrum but not decoded; 433 MHz devices aren't decoded either (that's rtl_433's job).
+- Altitudes in the older 100 ft (Gillham) format are skipped.
+- Not tested on a phone or with a dongle yet: see the Extras checklist in docs/DEVICE-TESTING.md.
+- Carried over: AR surface dots don't stick to walls yet (0.5.0); lens scanner marks too many reflective surfaces.
+
 ## [0.8.0] - 2026-12-09
 
 **TL;DR**
