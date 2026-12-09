@@ -1,13 +1,16 @@
 package app.signalvision.ar
 
 import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * The surfaces around you as a cloud of dots: points ARCore found on walls, floor and furniture,
  * de-duplicated on a grid of [voxelMeters] so the same patch of wall isn't stored twice. Each dot has a
  * signal strength (0..1, or [UNKNOWN]) for colouring.
  *
- * Arrays are laid out for direct upload to the GPU. Not thread-safe: used on the render thread only.
+ * Arrays are laid out for direct upload to the GPU, and the cloud tracks what changed since the last
+ * upload. Not thread-safe: used on the render thread only.
  */
 class SurfaceCloud(private val voxelMeters: Float = 0.06f, val capacity: Int = 40_000) {
 
@@ -18,48 +21,78 @@ class SurfaceCloud(private val voxelMeters: Float = 0.06f, val capacity: Int = 4
     var count = 0
         private set
 
-    /** Changes whenever dots are added or recoloured, so the renderer knows when to re-upload. */
-    var version = 0
+    /** Dots whose positions are already on the GPU. */
+    var positionsUploaded = 0
         private set
 
-    private val occupied = HashMap<Long, Int>()
+    /** Range of dots whose strength changed since the last upload (empty when from >= to). */
+    var dirtyFrom = 0
+        private set
+    var dirtyTo = 0
+        private set
+
+    private val occupied = HashSet<Long>()
 
     /** Adds a dot unless its grid cell already has one (or the cloud is full). */
     fun add(x: Float, y: Float, z: Float): Boolean {
         if (count >= capacity) return false
-        val key = key(x, y, z)
-        if (occupied.containsKey(key)) return false
-        occupied[key] = count
+        if (!occupied.add(key(x, y, z))) return false
         positions[count * 3] = x
         positions[count * 3 + 1] = y
         positions[count * 3 + 2] = z
         strengths[count] = UNKNOWN
+        markDirty(count, count + 1)
         count++
-        version++
         return true
     }
 
-    /** Sets every dot's strength from its position. */
-    fun recolor(strengthAt: (Float, Float, Float) -> Float) {
-        for (i in 0 until count) strengths[i] = strengthAt(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2])
-        version++
+    /** Sets the strength of dots [from] until [to] from their positions. */
+    fun recolor(from: Int = 0, to: Int = count, strengthAt: (Float, Float, Float) -> Float) {
+        val end = min(to, count)
+        if (from >= end) return
+        for (i in from until end) strengths[i] = strengthAt(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2])
+        markDirty(from, end)
+    }
+
+    /** Called by the renderer once it has uploaded everything. */
+    fun markUploaded() {
+        positionsUploaded = count
+        dirtyFrom = 0
+        dirtyTo = 0
     }
 
     fun clear() {
         occupied.clear()
         count = 0
-        version++
+        markUploaded()
     }
 
-    private fun key(x: Float, y: Float, z: Float): Long {
-        fun cell(v: Float) = (floor(v / voxelMeters).toLong() + OFFSET) and MASK
-        return (cell(x) shl 42) or (cell(y) shl 21) or cell(z)
+    private fun markDirty(from: Int, to: Int) {
+        if (dirtyFrom >= dirtyTo) {
+            dirtyFrom = from
+            dirtyTo = to
+        } else {
+            dirtyFrom = min(dirtyFrom, from)
+            dirtyTo = max(dirtyTo, to)
+        }
     }
+
+    private fun key(x: Float, y: Float, z: Float): Long = cellKey(x, y, z, voxelMeters)
 
     companion object {
         /** Strength of a dot with no estimate yet: drawn pale. */
         const val UNKNOWN = -1f
         private const val MASK = (1L shl 21) - 1
         private const val OFFSET = 1L shl 20
+
+        /** A key for the grid cell of size [cell] holding (x, y, z). */
+        fun cellKey(x: Float, y: Float, z: Float, cell: Float): Long = cellKey(
+            floor(x / cell).toLong(),
+            floor(y / cell).toLong(),
+            floor(z / cell).toLong()
+        )
+
+        fun cellKey(cx: Long, cy: Long, cz: Long): Long =
+            (((cx + OFFSET) and MASK) shl 42) or (((cy + OFFSET) and MASK) shl 21) or ((cz + OFFSET) and MASK)
     }
 }

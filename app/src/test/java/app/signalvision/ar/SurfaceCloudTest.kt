@@ -16,15 +16,24 @@ class SurfaceCloudTest {
         assertEquals(SurfaceCloud.UNKNOWN, c.strengths[0])
     }
 
-    @Test fun recolourAndCapacity() {
-        val c = SurfaceCloud(voxelMeters = 0.1f, capacity = 2)
+    @Test fun tracksWhatTheGpuNeeds() {
+        val c = SurfaceCloud(voxelMeters = 0.1f, capacity = 3)
         c.add(0f, 0f, 0f)
         c.add(1f, 0f, 0f)
-        assertFalse(c.add(2f, 0f, 0f))
-        val before = c.version
-        c.recolor { x, _, _ -> x }
+        assertEquals(0, c.positionsUploaded)
+        assertEquals(0 to 2, c.dirtyFrom to c.dirtyTo)
+        c.markUploaded()
+        assertEquals(2, c.positionsUploaded)
+        assertTrue(c.dirtyFrom >= c.dirtyTo)
+
+        c.recolor(from = 1) { x, _, _ -> x }
         assertEquals(1f, c.strengths[1], 0f)
-        assertTrue(c.version > before)
+        assertEquals(SurfaceCloud.UNKNOWN, c.strengths[0])
+        assertEquals(1 to 2, c.dirtyFrom to c.dirtyTo)
+        c.add(2f, 0f, 0f)
+        assertEquals(1 to 3, c.dirtyFrom to c.dirtyTo)
+        assertFalse(c.add(3f, 0f, 0f)) // full
+
         c.clear()
         assertEquals(0, c.count)
         assertTrue(c.add(0f, 0f, 0f))
