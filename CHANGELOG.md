@@ -4,6 +4,38 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-09
+
+**TL;DR**
+- The AR view now works like a "braindance" scan: walls, floor and furniture fill with little dots. Pale dots mean little or no signal; the stronger the signal, the more colourful they get (cyan, green, yellow).
+- Walk around for a bit and the app works out where the signal most likely comes from. Rippling rings mark that spot, even through a wall or across the room, and an arrow points to it when it's off screen.
+- The colours on the walls are a prediction: the phone can only measure where it is, so the app fits a simple radio model to your readings. It tells you what it still needs (walk further, step to the side...).
+- The floating orbs from 0.4.0 are still there behind a button, to show where each reading was taken.
+
+### Added
+- Surface dots: ARCore's Depth API (where the phone supports it) gives up to ~1,500 surface points per depth frame,
+  plus ARCore's feature points on every phone. They're de-duplicated on a 6 cm grid, up to 40,000 dots, and drawn
+  as round OpenGL points that shrink with distance.
+- Source estimate: fits the log-distance path-loss model (exponent 2.5) to the readings with a grid search reaching
+  5 m beyond the walked area, then a 10 cm refinement. It runs on a background thread about once a second and needs
+  ≥12 readings over ≥1.5 m, some sideways movement, and ≥6 dB of variation. Before that, dots within 1.2 m of a
+  reading are coloured from nearby readings.
+- Rippling magenta rings at the likely source with its distance, or an edge arrow when off screen.
+- Legend from pale ("none") to yellow ("strong"), with step-by-step hints and a warning when the readings are noisy.
+- Readings toggle (bubbles icon) to show the 0.4.0 orbs.
+
+### Changed
+- The AR view no longer shows the power-weighted "signal peak", which could only point inside the walked area.
+  The model-based source estimate replaces it.
+- Version 0.5.0 (versionCode 7).
+
+### Known issues
+- Wall colours are predicted, not measured. Thick walls, metal and people bend real signals, so treat the colours
+  and the source position as an estimate. They improve as you walk around the source from different sides.
+- Phones without depth support get sparse dots, only on textured spots.
+- Once 40,000 dots are stored, new surfaces aren't added until you leave and reopen the tab.
+- The lens scanner still marks too many reflective surfaces (from 0.2.0).
+
 ## [0.4.0] - 2026-12-09
 
 **TL;DR**

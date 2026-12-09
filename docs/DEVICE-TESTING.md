@@ -5,7 +5,7 @@
 - This is a checklist for the next time the phone is connected to the PC: install, run the tests below, and note what happens.
 - Camera scanner: does the TV-remote test light up, do the marks sit on the lights, does blink mode ignore lamps. Known issue: too many reflections get marked.
 - Signal scan: do your own router and devices show up, does anything get flagged by mistake, and does the hot/cold finder lead you to a device.
-- AR view: do the coloured orbs stay where they were dropped as you walk, and does the peak ring end up near your router.
+- AR view: do the dots stick to the walls, do they get more colourful towards your router, and do the rings end up near it.
 
 ---
 
@@ -15,7 +15,7 @@
 # Phone: Settings › Developer options › Wireless debugging › Pair device with pairing code
 adb pair <phone-ip>:<pairing-port>        # enter the 6-digit code
 adb connect <phone-ip>:<debug-port>
-adb install -r dist/SignalVision-0.4.0.apk   # or app/build/outputs/apk/release/app-release.apk
+adb install -r dist/SignalVision-0.5.0.apk   # or app/build/outputs/apk/release/app-release.apk
 adb logcat -c && adb logcat '*:W' AndroidRuntime:E CameraX:D > scanner-log.txt   # keep running while testing
 ```
 
@@ -69,14 +69,17 @@ Tap the **AR VIEW** tab. The first time, Android may ask to install or update "G
 | --- | --- | --- |
 | A1 | Open the tab | Camera image fills the screen; the top bar shows your connected Wi-Fi network as the signal (or "TAP TO PICK A SIGNAL") |
 | A2 | Hold still, then move slowly | "Move the phone slowly…" hint disappears once tracking starts |
-| A3 | Walk around a room | A coloured orb appears ahead about every second you move ~35 cm; orbs **stay fixed in the room** when you turn and walk back |
-| A4 | Walk from far from your router to next to it | Orbs go from red/yellow to green; the centre reticle shows the live dBm |
-| A5 | After ~10 readings spread over a couple of metres | A pulsing green ring "SIGNAL PEAK" appears near where it was strongest; turn away and an arrow at the edge points back to it |
-| A6 | Pick a Bluetooth device (switch icon, top right) | Orbs clear and restart for that device |
-| A7 | Clear button (broom icon) | Orbs and the peak disappear |
-| A8 | Dark room, blank wall, fast shaking | Plain-language hint: too dark / more detail / slow down |
-| A9 | Switch to another tab and back | No crash; camera restarts; orbs start fresh (AR coordinates reset) |
-| A10 | Phone without ARCore (if you have one) | A message explains AR isn't supported; other tabs work |
+| A3 | Sweep the camera over walls, floor, furniture | Pale dots appear **on** the surfaces (dense if the phone has depth, sparse otherwise) and stay put as you turn away and back |
+| A4 | Walk around the room for ~20 s | Dots near where you walked take colour first; the legend says what's still needed (walk further / step sideways) |
+| A5 | Keep walking around, some of it towards your router | All dots take colour; the ones nearer the router get greener/yellower; magenta rings appear at the likely source with a distance |
+| A6 | Compare the rings with where the router really is | Note how far off it is (expect ~1 m with a good walk; worse through thick walls). Turn away: an edge arrow points back to it |
+| A7 | Bubbles icon (top bar) | Shows/hides the floating reading orbs where each reading was taken |
+| A8 | Pick a Bluetooth device (switch icon) | Colours reset to pale and rebuild for that device; surface dots stay |
+| A9 | Broom icon | Readings, colours and rings reset; surface dots stay |
+| A10 | Dark room, blank wall, fast shaking | Plain-language hint: too dark / more detail / slow down |
+| A11 | Switch to another tab and back | No crash; camera restarts; dots and readings start fresh (AR coordinates reset) |
+| A12 | Walk around a lot, watch smoothness | No stutter as dots pile up (up to 40,000); note the phone model if it lags |
+| A13 | Phone without ARCore (if you have one) | A message explains AR isn't supported; other tabs work |
 
 ## Tabs and look
 
@@ -101,7 +104,10 @@ Tap the **AR VIEW** tab. The first time, Android may ask to install or update "G
 | Camera name rules, vendor categories | `signals/CameraHeuristics.kt`, `tools/gen_vendors.py` (then regenerate `vendors.tsv`) |
 | Finder smoothing, trend windows, distance model | `signals/SignalStore.kt`, `signals/Finder.kt` |
 | Wi-Fi scan interval (normal / while tracking) | `ui/signals/SignalsViewModel.kt` |
-| AR orb spacing, size and placement; peak rules (min readings, min spread) | `ar/SignalTrail.kt`, `ui/ar/ArState.kt` |
+| AR reading spacing, orb size and placement | `ar/SignalTrail.kt`, `ui/ar/ArState.kt` |
+| Source fit: path-loss exponent, min readings/spread/sideways/dB range, search margin | `ar/SourceModel.kt` |
+| Dot colour curve (which dBm counts as pale/strong), pre-fit colour radius | `ar/SourceModel.kt` (`displayStrength`), `ar/SignalField.kt` |
+| Dot grid size and max dots; depth samples per frame and depth range; dot size | `ar/SurfaceCloud.kt`, `ui/ar/SurfaceScanner.kt`, `ui/ar/PointCloudRenderer.kt` |
 
 ## Known risks to watch for
 
@@ -112,5 +118,7 @@ Tap the **AR VIEW** tab. The first time, Android may ask to install or update "G
 - **Bluetooth names**: many devices only send their name in a "scan response"; with some phones names appear late or never.
 - **Random Bluetooth addresses**: most phones, watches and earbuds change their address every ~15 minutes, so the same device can show up twice for a while.
 - **Wi-Fi throttling**: with throttling on, the Wi-Fi finder only gets ~4 readings per 2 minutes, too few to be useful. That's an Android limit. The connected network isn't affected.
-- **AR drift**: ARCore tracking can drift on long walks or in featureless spaces; orbs may slowly shift. The peak can only point inside the area you walked.
+- **AR drift**: ARCore tracking can drift on long walks or in featureless spaces; dots may double up or shift slightly.
+- **Dots in the wrong place**: if dots float in mid-air or come out mirrored/rotated, the depth-to-world conversion doesn't match this phone (`ui/ar/SurfaceScanner.kt`). Send a screenshot.
+- **Predicted colours**: the colours come from a simple radio model. Thick walls, metal and bodies can push the source estimate off, sometimes by a lot.
 - **Connected-network reading**: Android refreshes the connected network's strength every few seconds on some phones, even though the app asks every second.
