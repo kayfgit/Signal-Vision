@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationSearching
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
@@ -66,6 +67,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.signalvision.ui.log.EstimatedSource
+import app.signalvision.ui.log.RecordFab
+import app.signalvision.ui.log.RecordingBanner
+import app.signalvision.ui.log.SignalLogCard
+import app.signalvision.ui.log.SignalLogSheet
+import app.signalvision.ui.log.SignalLogViewModel
+import app.signalvision.ui.log.logLabel
+import app.signalvision.ui.log.rememberRecordToggle
 import app.signalvision.ui.map.CameraMapController
 import app.signalvision.ui.map.MapLibreView
 import app.signalvision.ui.theme.HudTitle
@@ -73,7 +82,7 @@ import app.signalvision.ui.theme.Neon
 import kotlinx.coroutines.launch
 
 @Composable
-fun MapScreen(vm: MapViewModel, onAbout: () -> Unit) {
+fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -85,6 +94,15 @@ fun MapScreen(vm: MapViewModel, onAbout: () -> Unit) {
     val location by vm.location.collectAsStateWithLifecycle()
     val visibleCount by vm.visibleCount.collectAsStateWithLifecycle()
     val kindCounts by vm.kindCounts.collectAsStateWithLifecycle()
+
+    val recording by logVm.recording.collectAsStateWithLifecycle()
+    val logSummaries by logVm.summaries.collectAsStateWithLifecycle()
+    val logSamples by logVm.sampleCount.collectAsStateWithLifecycle()
+    val logSelected by logVm.selected.collectAsStateWithLifecycle()
+    val estimates by logVm.estimates.collectAsStateWithLifecycle()
+    val showAllEstimates by logVm.showAll.collectAsStateWithLifecycle()
+    var showLog by rememberSaveable { mutableStateOf(false) }
+    val toggleRecording = rememberRecordToggle()
 
     var controller by remember { mutableStateOf<CameraMapController?>(null) }
     var following by remember { mutableStateOf(false) }
@@ -138,6 +156,15 @@ fun MapScreen(vm: MapViewModel, onAbout: () -> Unit) {
     LaunchedEffect(controller, settings.style) { controller?.setMapStyle(settings.style) }
     LaunchedEffect(controller, cameras, settings.showCones) { controller?.setCameras(cameras, settings.showCones) }
     LaunchedEffect(controller, selected) { controller?.setSelected(selected) }
+    val markers = remember(logSelected, estimates) {
+        estimates.filter { it.summary.id != logSelected?.summary?.id }.map { signalMarker(it, selected = false) } +
+            listOfNotNull(logSelected?.let { signalMarker(it, selected = true) })
+    }
+    LaunchedEffect(controller, logSelected, markers) { controller?.setSignals(logSelected?.estimate?.cells.orEmpty(), markers) }
+    LaunchedEffect(controller, logSelected?.summary?.id) {
+        val e = logSelected?.estimate ?: return@LaunchedEffect
+        controller?.moveTo(e.lat ?: e.centroidLat, e.lon ?: e.centroidLon, 17.5)
+    }
     LaunchedEffect(controller, location) {
         val c = controller ?: return@LaunchedEffect
         c.setLocation(location)
@@ -175,8 +202,18 @@ fun MapScreen(vm: MapViewModel, onAbout: () -> Unit) {
                     map,
                     object : CameraMapController.Listener {
                         override fun onViewportChanged(bbox: app.signalvision.data.BBox, zoom: Double) = vm.onViewportChanged(bbox, zoom)
-                        override fun onCameraTapped(id: String) = vm.select(id)
-                        override fun onEmptyTap() = vm.select(null)
+                        override fun onCameraTapped(id: String) {
+                            logVm.select(null)
+                            vm.select(id)
+                        }
+                        override fun onEmptyTap() {
+                            vm.select(null)
+                            logVm.select(null)
+                        }
+                        override fun onSignalTapped(id: String) {
+                            vm.select(null)
+                            logVm.select(id)
+                        }
                         override fun onFollowModeChanged(isFollowing: Boolean) {
                             following = isFollowing
                         }
@@ -205,18 +242,21 @@ fun MapScreen(vm: MapViewModel, onAbout: () -> Unit) {
                 onRetry = vm::refresh,
                 onAbout = onAbout
             )
+            RecordingBanner(recording, Modifier.padding(top = 8.dp))
         }
 
         Column(
             Modifier
                 .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(end = 14.dp, bottom = if (selected != null) 0.dp else 24.dp),
+                .padding(end = 14.dp, bottom = if (selected != null || logSelected != null) 0.dp else 24.dp),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            AnimatedVisibility(visible = selected == null) {
+            AnimatedVisibility(visible = selected == null && logSelected == null) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.End) {
+                    RecordFab(recording, toggleRecording)
+                    HudFab(onClick = { showLog = true }) { Icon(Icons.Filled.Timeline, "Signal log") }
                     HudFab(onClick = { showLayers = true }) { Icon(Icons.Filled.Layers, "Layers") }
                     HudFab(onClick = { showNearby = true }) { Icon(Icons.AutoMirrored.Filled.List, "Nearest mapped cameras") }
                     HudFab(onClick = vm::refresh) { Icon(Icons.Filled.Refresh, "Rescan this area") }
@@ -256,6 +296,29 @@ fun MapScreen(vm: MapViewModel, onAbout: () -> Unit) {
             }
         }
 
+        AnimatedVisibility(
+            visible = selected == null && logSelected != null,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it }
+        ) {
+            val item = logSelected
+            if (item != null) {
+                val e = item.estimate
+                SignalLogCard(
+                    item = item,
+                    onClose = { logVm.select(null) },
+                    onDirections = if (e.lat != null) {
+                        { context.startActivitySafely(Intent(Intent.ACTION_VIEW, "geo:${e.lat},${e.lon}?q=${e.lat},${e.lon}".toUri())) }
+                    } else {
+                        null
+                    },
+                    onDelete = { logVm.delete(item.summary.id) },
+                    modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                )
+            }
+        }
+
         SnackbarHost(
             snackbar,
             Modifier
@@ -277,6 +340,24 @@ fun MapScreen(vm: MapViewModel, onAbout: () -> Unit) {
                 showLayers = false
             },
             onDismiss = { showLayers = false }
+        )
+    }
+    if (showLog) {
+        SignalLogSheet(
+            summaries = logSummaries,
+            totalSamples = logSamples,
+            showAll = showAllEstimates,
+            onShowAll = logVm::setShowAll,
+            onPick = {
+                showLog = false
+                vm.select(null)
+                logVm.select(it.id)
+            },
+            onDeleteAll = {
+                showLog = false
+                logVm.deleteAll()
+            },
+            onDismiss = { showLog = false }
         )
     }
     if (showNearby) {
@@ -374,3 +455,20 @@ internal fun Context.startActivitySafely(intent: Intent) {
 }
 
 internal fun kindColor(argb: Long) = Color(argb.toInt())
+
+/** Radius drawn around a signal that could only be placed roughly (not enough walking for an estimate). */
+private const val ROUGH_RADIUS_M = 30.0
+
+private fun signalMarker(item: EstimatedSource, selected: Boolean): CameraMapController.SignalMarker {
+    val e = item.estimate
+    val rough = e.lat == null
+    return CameraMapController.SignalMarker(
+        id = item.summary.id,
+        lat = e.lat ?: e.centroidLat,
+        lon = e.lon ?: e.centroidLon,
+        radiusM = if (rough) ROUGH_RADIUS_M else maxOf(e.uncertaintyM?.toDouble() ?: 0.0, 5.0),
+        label = logLabel(item.summary),
+        selected = selected,
+        rough = rough
+    )
+}

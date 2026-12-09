@@ -1,5 +1,6 @@
 package app.signalvision.signals
 
+import android.annotation.SuppressLint
 import android.content.Context
 import app.signalvision.data.BleScanner
 import app.signalvision.data.WifiScanner
@@ -78,7 +79,10 @@ class SignalHub private constructor(context: Context) {
     companion object {
         const val DEFAULT_WIFI_INTERVAL_MS = 30_000L
 
-        @Volatile private var instance: SignalHub? = null
+        // Holds only the application context, which lives as long as the app: no leak.
+        @SuppressLint("StaticFieldLeak")
+        @Volatile
+        private var instance: SignalHub? = null
 
         fun get(context: Context): SignalHub = instance ?: synchronized(this) {
             instance ?: SignalHub(context).also { instance = it }

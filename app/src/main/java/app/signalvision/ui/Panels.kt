@@ -362,8 +362,8 @@ fun AboutDialog(onDismiss: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "Shows the invisible signals around you: the Wi-Fi networks and Bluetooth devices nearby, " +
-                        "their strength in the room through the camera (AR), the infrared light night-vision cameras " +
-                        "give off, and a map of cameras mapped on OpenStreetMap. Signals that look like cameras are flagged."
+                        "their strength in the room through the camera (AR), a map of where they are as you walk around, " +
+                        "the infrared light night-vision cameras give off, and cameras mapped on OpenStreetMap. Signals that look like cameras are flagged."
                 )
                 Text(
                     "It only listens. It never connects to devices or networks, views camera feeds or logs in to anything.",
@@ -380,7 +380,9 @@ fun AboutDialog(onDismiss: () -> Unit) {
                         "Overpass API server) to look up cameras, and requests map tiles. The scanner analyses the " +
                         "camera picture on the phone and never records or uploads it. The signal scan only listens to " +
                         "Wi-Fi and Bluetooth signals that devices broadcast openly, never connects to them, and keeps " +
-                        "the list in memory on the phone.",
+                        "the list in memory on the phone. Recording (the red button) saves signal readings with " +
+                        "your GPS position in a database on this phone only: it's never uploaded or backed up, " +
+                        "and you can delete it any time from the signal log on the map.",
                     color = Neon.TextDim
                 )
             }
