@@ -14,12 +14,16 @@ import kotlin.math.sqrt
  * only on detailed, textured spots).
  */
 internal class SurfaceScanner(private val cloud: SurfaceCloud) {
+    private var now = 0f
+
     private val pose = FloatArray(16)
     private val focal = FloatArray(2)
     private val principal = FloatArray(2)
     private var frameNo = 0
 
-    fun ingest(frame: Frame, useDepth: Boolean) {
+    /** Adds this frame's surface points, stamped with [timeSec]. */
+    fun ingest(frame: Frame, useDepth: Boolean, timeSec: Float) {
+        now = timeSec
         frameNo++
         if (useDepth && frameNo % 2 == 0) addDepth(frame)
         if (frameNo % 3 == 0) addFeaturePoints(frame)
@@ -62,7 +66,7 @@ internal class SurfaceScanner(private val cloud: SurfaceCloud) {
                     val mm = buf.getShort(v * rowStride + u * pixelStride).toInt() and 0xFFFF
                     if (mm in MIN_DEPTH_MM..MAX_DEPTH_MM) {
                         val p = DepthMath.unproject(u + 0.5f, v + 0.5f, mm / 1000f, fx, fy, cx, cy, pose)
-                        cloud.add(p.x, p.y, p.z)
+                        cloud.add(p.x, p.y, p.z, now)
                     }
                     u += step
                 }
@@ -78,7 +82,7 @@ internal class SurfaceScanner(private val cloud: SurfaceCloud) {
                 val x = b.get()
                 val y = b.get()
                 val z = b.get()
-                if (b.get() >= MIN_CONFIDENCE) cloud.add(x, y, z)
+                if (b.get() >= MIN_CONFIDENCE) cloud.add(x, y, z, now)
             }
         }
     }

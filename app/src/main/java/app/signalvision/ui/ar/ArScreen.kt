@@ -489,19 +489,19 @@ private fun Legend(modifier: Modifier, state: ArState, target: SignalSource?, de
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("NONE", style = MaterialTheme.typography.labelSmall, color = Neon.TextDim)
+            Text("FAINTER", style = MaterialTheme.typography.labelSmall, color = Neon.TextDim)
             Spacer(Modifier.width(8.dp))
             Box(
                 Modifier
                     .weight(1f)
                     .height(8.dp)
                     .background(
-                        Brush.horizontalGradient(listOf(dotColor(0f), dotColor(0.33f), dotColor(0.66f), dotColor(1f))),
+                        Brush.horizontalGradient(listOf(Neon.Cyan, Neon.Green, Neon.Yellow, Color.White)),
                         RoundedCornerShape(4.dp)
                     )
             )
             Spacer(Modifier.width(8.dp))
-            Text("STRONG", style = MaterialTheme.typography.labelSmall, color = Neon.TextDim)
+            Text("STRONGEST", style = MaterialTheme.typography.labelSmall, color = Neon.TextDim)
         }
         Text(legendText(overlay, target, depthOn), style = MaterialTheme.typography.bodySmall, color = Neon.TextDim)
         val err = overlay.fitErrorDb
@@ -529,13 +529,13 @@ private fun legendText(o: ArOverlay, target: SignalSource?, depthOn: Boolean): S
     target == null -> "Pick a signal at the top. Your own Wi-Fi network updates fastest; Bluetooth devices update often too."
 
     o.surfaces < FEW_SURFACES -> if (depthOn) {
-        "Sweep the camera slowly over the walls, floor and furniture. They fill up with dots."
+        "Sweep the camera slowly over the walls, floor and furniture. Spots flash as they're mapped, then hide until the signal lights them up."
     } else {
-        "Sweep the camera slowly over the room. This phone has no depth sensing, so dots only stick to detailed, textured spots."
+        "Sweep the camera slowly over the room. Spots flash as they're mapped. This phone has no depth sensing, so only detailed, textured spots get mapped."
     }
 
     o.problem == FitProblem.TOO_FEW_READINGS ->
-        "${o.readings} readings. Walk around slowly: dots near where you've been light up first."
+        "${o.readings} readings. Walk around slowly: surfaces near where the signal was strongest light up first."
 
     o.problem == FitProblem.AREA_TOO_SMALL ->
         "${o.readings} readings. Walk a few metres around the room so the app can work out where the signal comes from."
@@ -547,8 +547,11 @@ private fun legendText(o: ArOverlay, target: SignalSource?, depthOn: Boolean): S
         "The signal hardly changes here. Walk further, towards and away from where you think it is."
 
     else ->
-        "Colours are predicted from ${o.readings} readings (typically within ${"%.0f".format(o.fitErrorDb ?: 0f)} dB). " +
-            "The rings mark the likely source: walk around it to sharpen the estimate."
+        "The glowing patch is where the signal is strongest, predicted from ${o.readings} readings (typically within " +
+            "${"%.0f".format(
+                o.fitErrorDb ?: 0f
+            )} dB). A tight spot means it's close by; a wide soft glow means it's further or behind a wall. " +
+            "Walk around it to sharpen it."
 }
 
 @Composable
