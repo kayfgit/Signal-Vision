@@ -69,13 +69,13 @@ Tap the **AR VIEW** tab. The first time, Android may ask to install or update "G
 | --- | --- | --- |
 | A1 | Open the tab | Camera image fills the screen; the top bar shows your connected Wi-Fi network as the signal (or "TAP TO PICK A SIGNAL") |
 | A2 | Hold still, then move slowly | "Move the phone slowly…" hint disappears once tracking starts |
-| A3 | Sweep the camera over walls, floor, furniture | Pale dots appear **on** the surfaces (dense if the phone has depth, sparse otherwise) and stay put as you turn away and back |
-| A4 | Walk around the room for ~20 s | Dots near where you walked take colour first; the legend says what's still needed (walk further / step sideways) |
-| A5 | Keep walking around, some of it towards your router | All dots take colour; the ones nearer the router get greener/yellower; magenta rings appear at the likely source with a distance |
-| A6 | Compare the rings with where the router really is | Note how far off it is (expect ~1 m with a good walk; worse through thick walls). Turn away: an edge arrow points back to it |
-| A7 | Bubbles icon (top bar) | Shows/hides the floating reading orbs where each reading was taken |
-| A8 | Pick a Bluetooth device (switch icon) | Colours reset to pale and rebuild for that device; surface dots stay |
-| A9 | Broom icon | Readings, colours and rings reset; surface dots stay |
+| A3 | Sweep the camera over walls, floor, furniture | Pale dots flash briefly **on** the surfaces as they're mapped (dense if the phone has depth, sparse otherwise), then fade out |
+| A4 | Walk around the room for ~20 s | Surfaces near where the signal was strongest start to glow; the legend says what's still needed (walk further / step sideways) |
+| A5 | Keep walking around, some of it towards your router | Only a patch glows, brightest (yellow-white) on the surfaces nearest the router and fading to cyan around it; the rest stays invisible. Magenta rings appear at the likely source |
+| A6 | Compare the glow and the rings with where the router really is | Note how far off it is (expect ~1 m with a good walk; worse through thick walls). A router behind a wall gives a wider, softer glow on that wall. Turn away: an edge arrow points back to it |
+| A7 | Layers › Readings | Shows/hides the floating reading orbs where each reading was taken |
+| A8 | Pick a Bluetooth device (switch icon) | The glow goes out and rebuilds for that device; the mapped surfaces are kept |
+| A9 | Broom icon | Readings, glow and rings reset; the mapped surfaces are kept |
 | A10 | Dark room, blank wall, fast shaking | Plain-language hint: too dark / more detail / slow down |
 | A11 | Switch to another tab and back | No crash; camera restarts; dots and readings start fresh (AR coordinates reset) |
 | A12 | Walk around a lot, watch smoothness | No stutter as dots pile up (up to 40,000); note the phone model if it lags |
@@ -180,6 +180,9 @@ Outside near a mapped camera (or one you added in 0.7.0) works best.
 | Dot grid size and max dots; depth samples per frame and depth range; dot size | `ar/SurfaceCloud.kt`, `ui/ar/SurfaceScanner.kt`, `ui/ar/PointCloudRenderer.kt` |
 
 ## Known risks to watch for
+
+- AR glow (0.10.0): if the glowing patch is too big or too small, the knob is `Glow.FALLOFF_DB` (3 dB: how far below
+  the strongest spot a surface still glows). Smaller = tighter spot, larger = wider glow.
 
 - AR camera markers rely on the compass: near cars, steel beams or laptops they can swing tens of degrees. The status
   chip warns when compass readings disagree by more than 25°. Knob: `GeoAnchor.HEADING_ALPHA` (smoothing).
