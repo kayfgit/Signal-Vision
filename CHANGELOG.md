@@ -4,6 +4,38 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-09
+
+**TL;DR**
+- New: add cameras you spot yourself. Tap the + button on the map, put the crosshair on the camera, and fill in what kind it is, which way it faces (you can point the phone and use its compass) and what it watches.
+- Your cameras show with a white ring. Tap one to edit, move or delete it, or to open the OpenStreetMap editor at that spot if you want to share it with everyone.
+- A signal from the log can be marked as a camera in one tap, and all your cameras can be exported as a file (GeoJSON).
+- They stay on the phone unless you export them or add them to OpenStreetMap yourself.
+
+### Added
+- User-added cameras, saved in the local database as OpenStreetMap-style tags (`man_made=surveillance`,
+  `surveillance:type`, `camera:type`, `camera:direction`, `surveillance`, `operator`, `note`, `check_date`;
+  speed cameras as `highway=speed_camera`), so they use the same map colours, cones and detail card as OSM cameras.
+- Placing mode with a centre crosshair (add and move), and a form with type chips, a facing switch and slider, a
+  "Use phone compass" button (rotation-vector sensor, corrected to true north with the magnetic declination at the
+  camera's position), area chips, operator and note.
+- Detail card for your cameras: "Added by you", note, Edit, Move, Delete (with confirmation) and "Add to
+  OpenStreetMap", which opens the OSM iD editor zoomed in on the spot. The app never uploads anything itself.
+- "It's a camera" on a logged signal's card: starts placing at its estimated pin (or rough area) with a note naming
+  the signal.
+- Layers › Your cameras: count and "Export as GeoJSON" through the share sheet (FileProvider, cache folder only).
+
+### Changed
+- Database schema version 2 with an automatic migration, so the 0.6.0 signal log is kept.
+- About text covers your cameras. Version 0.7.0 (versionCode 9).
+
+### Known issues
+- No automated UI or database test (Robolectric can't be downloaded here). The tagging, export and compass maths are
+  unit-tested.
+- The compass is only as good as the phone's magnetometer: metal and electronics nearby throw it off by tens of
+  degrees. Wave the phone in a figure 8 if it looks wrong.
+- Carried over: AR surface dots don't stick to walls yet (0.5.0); lens scanner marks too many reflective surfaces.
+
 ## [0.6.0] - 2026-12-09
 
 **TL;DR**
