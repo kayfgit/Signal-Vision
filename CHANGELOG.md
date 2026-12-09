@@ -4,6 +4,46 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-09
+
+**TL;DR**
+- New: record signals while you walk. A red record button on the map (and in the Signals header) logs the Wi-Fi networks and Bluetooth devices the phone hears, with your GPS position, even with the screen off.
+- The map's new signal log lists everything recorded. Pick a signal to see where you measured it (pale weak, yellow strong) and where it probably is: a pin with a "probably within X m" circle, or a dashed rough area with a tip on how to walk to pin it down.
+- GPS is only accurate to a few metres, so the pin is a place to look, not an exact spot. Walking around a signal from different sides helps most.
+- Everything stays on the phone (no upload, no backup), and you can delete the log at any time.
+
+### Added
+- Recording as a foreground service (location type) with a notification showing readings and signals logged and a
+  Stop button. Uses a 1 s GPS fix and scans Wi-Fi every 10 s when Android allows it (30 s when throttled).
+- What gets logged: only fresh readings (cached Wi-Fi results older than 8 s are skipped), only with a GPS fix ≤25 m
+  accurate and ≤10 s old, at most one reading per signal every 2 s, and one every 15 s while standing still.
+- Signal log in a Room database (KSP 2.3.15, Room 2.8.5): signals and GPS-tagged readings, schema exported to
+  `app/schemas`. Logging a signal again keeps its first sighting, name and strongest camera flag.
+- Location estimates: readings are averaged into 4 m squares, then the path-loss fit runs outdoors (exponent 2.7,
+  up to 25 m beyond the walk, using readings within 150 m of the strongest). It averages all positions that fit about
+  as well and reports their spread as the uncertainty radius. In simulated walks around a block with 8 m GPS
+  jitter and ±3 dB noise, estimates landed within 10 m.
+- Map: record button, REC banner (time, readings, signals, "waiting for GPS"), signal log sheet with a switch for
+  estimated pins of every signal with ≥8 readings, delete-all with confirmation, and a card for the selected signal
+  with directions and delete.
+- Map layers: coloured heat spots (3.5 m circles) for the selected signal, magenta pins with labels, and a solid
+  "probably within" circle or a dashed rough-area circle.
+
+### Changed
+- One shared set of scanners (`SignalHub`) for the Signals and AR screens and the recorder, so they don't compete
+  for Android's Wi-Fi scan allowance.
+- The source fit now reports its uncertainty, and when readings can't separate positions it uses a
+  likelihood-weighted average instead of a wandering single best point (also used by the AR view).
+- About text and README privacy section cover the on-phone log.
+- Version 0.6.0 (versionCode 8).
+
+### Known issues
+- With the screen off, Android pauses unfiltered Bluetooth scans, so screen-off recording logs mostly Wi-Fi.
+- The database layer has no automated test: Room needs Robolectric or a device to run, and Robolectric can't be
+  downloaded from this build environment (Maven Central rate limit). The logic around it is tested.
+- AR view (0.5.0): the surface dots don't stick to the walls yet (from your phone test). Not changed in this version.
+- The lens scanner still marks too many reflective surfaces (from 0.2.0).
+
 ## [0.5.0] - 2026-12-09
 
 **TL;DR**
