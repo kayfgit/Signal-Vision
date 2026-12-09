@@ -32,6 +32,8 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.SignalVision">
+        <!-- AR is optional: the app installs on phones without ARCore, and the AR tab says so. -->
+        <meta-data android:name="com.google.ar.core" android:value="optional" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
