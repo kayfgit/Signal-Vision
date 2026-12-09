@@ -1,38 +1,38 @@
 # Signal Vision
 
 **TL;DR**
-- An Android app that shows the security cameras around you on a map, and helps find hidden ones with the phone's camera, Wi-Fi and Bluetooth.
-- Camera locations come from OpenStreetMap, where volunteers map them. The app only shows where cameras are and never connects to them.
-- The camera scanner looks for the infrared lights of night-vision cameras and the reflection a lens gives back to the flashlight.
-- The signal scan flags Wi-Fi networks and Bluetooth devices that look like cameras, and a hot/cold finder walks you toward one. Everything runs on the phone and only listens.
-- Steps 1–3 of the plan in [docs/HANDOFF.md](docs/HANDOFF.md) are done. Later steps add signal heatmaps and an AR view.
+- An Android app that shows the invisible signals around you: the Wi-Fi networks and Bluetooth devices nearby, how strong they are in the room (through the camera, in AR), and infrared light.
+- Signals that look like they come from cameras are flagged, and a map shows the cameras volunteers have mapped on OpenStreetMap.
+- It only listens: it never connects to devices or networks, and everything stays on the phone.
+- Steps 1–3 of the plan in [docs/HANDOFF.md](docs/HANDOFF.md) are done, plus a first AR view. Next: signal logging and heatmaps.
 - To try it, install the APK from the latest CI run (or build it yourself, see below).
 
 ---
 
-## Features (v0.3.0)
+## Features (v0.4.0)
 
-- **Camera map**: MapLibre with free [OpenFreeMap](https://openfreemap.org) vector tiles (no API key). Dark, Streets and Light styles.
-- **OpenStreetMap cameras**: `man_made=surveillance` and `highway=speed_camera`, loaded for the visible area
-  once you zoom in (zoom ≥ 12.5). The data comes first from [QLever](https://qlever.dev/osm-planet), with the
-  public Overpass API servers as a backup.
-- **Kinds, colour-coded and filterable**: fixed, dome, PTZ, ALPR (license-plate readers), speed/traffic, guard posts, unknown.
-- **View cones** from `camera:direction` / `direction`, shown when zoomed in.
-- **Details card**: distance and direction from you, facing, public/outdoor/indoor, operator, raw tags, link to OSM.
-- **Nearest-to-you list**, location puck with compass, follow mode.
-- **Works offline** for areas you've already viewed (on-device cache, refreshed weekly).
-- **IR / lens scanner** (target button on the map):
-  - *IR LEDs*: finds steady purple-white dots from night-vision illuminators. Self-test with a TV remote.
-  - *Lens · blink*: blinks the flashlight and keeps only reflections that blink with it (a lens retro-reflects; lamps don't).
-  - *Lens · steady*: flashlight on, for small sharp steady reflections.
-  - Sensitivity levels, raw-spot debug view, selfie/back camera, vibration on new finds.
-    Results are hints: glass, eyes and shiny objects can also reflect. See [docs/DEVICE-TESTING.md](docs/DEVICE-TESTING.md).
-- **Wi-Fi + Bluetooth signal scan** (radar button on the map):
+The app has four tabs.
+
+- **Signals** (home): Wi-Fi networks and Bluetooth devices around you, strongest first.
+  - Filters: all, Wi-Fi, Bluetooth, camera-like. Shows vendor, address ("private address" when randomised), band,
+    signal bars, and marks the network you're connected to.
   - Flags signals from camera makers (by MAC prefix or Bluetooth company ID) and camera-like names
     (setup networks such as `Tapo_Cam_…`, `IPC365-…`, `EZVIZ_…`, `GW_AP_…`).
-  - Hot/cold finder per signal: gauge, ticks that speed up as you get closer, warmer/colder, rough distance.
-  - Only sees cameras that broadcast their own network or Bluetooth signal; Wi-Fi is limited to ~4 scans per 2 minutes
-    by Android (Developer options › "Wi-Fi scan throttling" off makes it faster).
+  - Tap a signal for the hot/cold finder: gauge, ticks that speed up as you get closer, warmer/colder, rough distance.
+  - Only sees devices that broadcast their own network or Bluetooth signal; Wi-Fi is limited to ~4 scans per 2 minutes
+    by Android (Developer options › "Wi-Fi scan throttling" off makes it faster). The connected network is read every second.
+- **AR view** (ARCore): pick a signal and walk around. Each reading leaves a coloured orb in the room (red weak,
+  green strong), and after a couple of metres a ring marks where the signal peaked (an arrow at the screen edge when
+  it's out of view). Works best with your own Wi-Fi network or a Bluetooth device, which update often.
+- **Map**: MapLibre with free [OpenFreeMap](https://openfreemap.org) vector tiles (no API key), with a layer of
+  cameras mapped on OpenStreetMap (`man_made=surveillance`, `highway=speed_camera`), loaded for the visible area once you
+  zoom in. Data from [QLever](https://qlever.dev/osm-planet), with the public Overpass API servers as a backup.
+  Kinds colour-coded and filterable, view cones, details card, nearest list, location puck, offline cache.
+- **IR / Lens**: the camera looks for infrared light and lens reflections.
+  - *IR LEDs*: steady purple-white dots from night-vision illuminators. Self-test with a TV remote.
+  - *Lens · blink*: blinks the flashlight and keeps only reflections that blink with it.
+  - *Lens · steady*: flashlight on, for small sharp steady reflections.
+  - Known issue: marks too many reflective surfaces; it will be tuned after more testing. See [docs/DEVICE-TESTING.md](docs/DEVICE-TESTING.md).
 
 See [CHANGELOG.md](CHANGELOG.md) for details.
 
@@ -84,14 +84,17 @@ To refresh the camera vendor list, follow the instructions at the top of `tools/
 | Signal smoothing, history, expiry; hot/cold maths | `signals/SignalStore.kt`, `signals/Finder.kt` |
 | Wi-Fi and Bluetooth LE scanning (Android) | `data/WifiScanner.kt`, `data/BleScanner.kt` |
 | Signal scan screen and finder | `ui/signals/SignalsViewModel.kt`, `ui/signals/SignalsScreen.kt` |
+| AR maths (world → screen, edge arrows), signal orbs and peak estimate | `ar/ArMath.kt`, `ar/SignalTrail.kt` |
+| AR view: ARCore session, camera background (OpenGL), overlay, signal picker | `ui/ar/ArRenderer.kt`, `ui/ar/BackgroundRenderer.kt`, `ui/ar/ArState.kt`, `ui/ar/ArScreen.kt` |
+| Tabs | `ui/NavBar.kt`, `MainActivity.kt` |
 | Camera vendor list (generated, see below) | `app/src/main/assets/vendors.tsv`, `tools/gen_vendors.py` |
 
-Stack: Kotlin 2.5, Jetpack Compose (Material 3), MapLibre Android 13.8, CameraX 1.7, OkHttp 5, kotlinx.serialization,
+Stack: Kotlin 2.5, Jetpack Compose (Material 3), MapLibre Android 13.8, CameraX 1.7, ARCore 1.58, OkHttp 5, kotlinx.serialization,
 Gradle 9.9 / AGP 9.5. Native Kotlin was chosen because later steps need low-level camera, Wi-Fi, BLE and sensor access.
 
 ## Privacy and legal
 
-- **Show where cameras are, never access them.** No feeds, no logins, no exploiting anything.
+- **Only listen, never access.** No connecting to devices or networks, no camera feeds, no logins, no exploiting anything.
 - Your location never leaves the phone. Network traffic is only map tiles and the camera lookup
   (QLever or Overpass), which contains the bounding box of the map area you're viewing.
 - Cached data stays on the device and is excluded from cloud backup and device transfer.
@@ -114,5 +117,5 @@ From [docs/HANDOFF.md](docs/HANDOFF.md):
 3. ~~Wi-Fi + BLE scanner with camera-vendor flagging and a hot/cold finder~~ (v0.3.0)
 4. GPS-tagged logging, heatmap and source-location estimates
 5. User-added cameras
-6. AR overlay with switchable layers
+6. AR overlay with switchable layers (first version in v0.4.0: one signal at a time as orbs and a peak marker)
 7. Extras (ultrasound, UWB, SDR)

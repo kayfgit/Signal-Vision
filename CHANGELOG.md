@@ -4,6 +4,43 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-09
+
+**TL;DR**
+- The app is now built around signals instead of cameras. A tab bar at the bottom has Signals (the new home), AR View, Map and IR / Lens. Cameras are one kind of signal source that gets flagged.
+- New AR view, inspired by "Wi-Fi AR" apps: pick a signal and walk around. Coloured orbs stay in the room where you measured (red weak, green strong), and a ring marks where the signal peaked.
+- Fixed text that showed up black (hard to read) on the dark background.
+- Your own Wi-Fi network now updates every second, so the finder and AR view react quickly for it.
+
+### Added
+- AR view (ARCore 1.58, optional: the app still installs and works on phones without it):
+  - The camera image is drawn with OpenGL, and the phone's position comes from ARCore motion tracking (no plane detection).
+  - Each new reading of the chosen signal leaves an orb ~60 cm ahead of the phone; readings within 35 cm of an
+    existing orb update it (averaged) instead of piling up; up to 400 orbs.
+  - Signal peak: weighted average of the measuring positions (weighted by received power), shown after ≥10 readings
+    spread over ≥1.5 m; a pulsing ring with dBm and distance, or an arrow at the screen edge when out of view.
+  - Live reading in a centre reticle, a weak→strong legend, a signal picker (connected network first, then Bluetooth,
+    then other Wi-Fi), and plain-language tracking hints (too dark, too fast, blank wall).
+- Bottom tab bar: Signals, AR View, Map, IR / Lens. Back returns to Signals.
+- Connected Wi-Fi network: polled every second (not limited like scans), marked CONNECTED in the list.
+- Signals filters: All (default), Wi-Fi, Bluetooth, Camera-like; "CAMERA?" badge on flagged signals.
+
+### Changed
+- Signals is the home screen; the list is sorted by signal strength (camera-like ones only sorted first in the Camera-like filter).
+- Map: titled "Signal Map", with mapped cameras described as a layer ("mapped cameras in view"). The map's scanner buttons moved to tabs.
+- IR / Lens counts "IR lights" or "possible lenses" instead of "possible cameras".
+- About text describes the app as a signal viewer.
+- Version 0.4.0 (versionCode 6).
+
+### Fixed
+- Text without an explicit colour was black on the dark theme (signal names in the list, empty-state titles,
+  the camera permission panel). The theme now sets a light default text colour for everything.
+
+### Known issues
+- The lens scanner still marks too many reflective surfaces (from 0.2.0).
+- No automated UI test for the text-colour fix: Robolectric (needed to run UI tests without a phone) couldn't be
+  downloaded from this build environment because Maven Central rate-limits its large files per IP.
+
 ## [0.3.0] - 2026-12-08
 
 **TL;DR**
