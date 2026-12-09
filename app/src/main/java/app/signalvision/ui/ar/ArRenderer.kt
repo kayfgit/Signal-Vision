@@ -28,7 +28,9 @@ class ArFrame(
     val width: Int,
     val height: Int,
     /** Surface dots found so far. */
-    val surfaces: Int
+    val surfaces: Int,
+    /** Infrared lights in the picture (when the IR layer is on). */
+    val irSpots: List<IrSpot> = emptyList()
 )
 
 /** Where the dot colours come from: replaced (not changed) whenever the estimate updates. */
@@ -51,6 +53,12 @@ internal class ArRenderer(
 
     /** Whether the session has ARCore depth turned on (dense dots) or only feature points (sparse). */
     @Volatile var useDepth = false
+
+    /** Whether the surface dots are drawn (the "signal on surfaces" layer). */
+    @Volatile var drawSurfaces = true
+
+    /** The IR lights layer. */
+    val ir = IrLayer()
 
     @Volatile private var clearRequested = false
 
@@ -123,9 +131,12 @@ internal class ArRenderer(
             val y = pose.yAxis
             forward = Vec3(-z[0], -z[1], -z[2]) // the camera looks along -Z
             up = Vec3(y[0], y[1], y[2])
-            updateSurfaces(frame)
-            dots.draw(view, proj, height)
+            if (drawSurfaces) {
+                updateSurfaces(frame)
+                dots.draw(view, proj, height)
+            }
         }
+        val irSpots = ir.onFrame(frame)
         val hint = when {
             tracking -> null
 
@@ -139,7 +150,7 @@ internal class ArRenderer(
 
             else -> "Tracking stopped."
         }
-        onFrame(ArFrame(tracking, hint, view.copyOf(), proj.copyOf(), position, forward, up, width, height, cloud.count))
+        onFrame(ArFrame(tracking, hint, view.copyOf(), proj.copyOf(), position, forward, up, width, height, cloud.count, irSpots))
     }
 
     private fun updateSurfaces(frame: Frame) {
