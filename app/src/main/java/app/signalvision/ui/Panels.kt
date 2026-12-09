@@ -70,9 +70,11 @@ fun CameraDetailCard(
     onClose: () -> Unit,
     onOpenOsm: () -> Unit,
     onDirections: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    userActions: UserCameraActions? = null
 ) {
     var showTags by remember(camera.id) { mutableStateOf(false) }
+    var confirmDelete by remember(camera.id) { mutableStateOf(false) }
     val accent = kindColor(camera.kind.color)
     Column(
         modifier
@@ -118,8 +120,9 @@ fun CameraDetailCard(
             camera.mount?.let { InfoRow("Mount", it.replace('_', ' ')) }
             camera.operator?.takeIf { it != camera.name }?.let { InfoRow("Operator", it) }
             camera.manufacturer?.let { InfoRow("Maker", it) }
-            camera.lastChecked?.let { InfoRow("Last checked", it) }
-            InfoRow("Source", "OSM ${camera.osmType} ${camera.osmId}")
+            camera.tags["note"]?.takeIf { camera.isUserAdded }?.let { InfoRow("Note", it) }
+            camera.lastChecked?.let { InfoRow(if (camera.isUserAdded) "Saved" else "Last checked", it) }
+            InfoRow("Source", if (camera.isUserAdded) "Added by you · on this phone only" else "OSM ${camera.osmType} ${camera.osmId}")
         }
 
         Spacer(Modifier.height(12.dp))
@@ -129,12 +132,40 @@ fun CameraDetailCard(
                 Spacer(Modifier.width(6.dp))
                 Text("Directions")
             }
-            OutlinedButton(onClick = onOpenOsm) {
-                Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("OSM")
+            if (userActions == null) {
+                OutlinedButton(onClick = onOpenOsm) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("OSM")
+                }
+            } else {
+                OutlinedButton(onClick = userActions.onEdit) { Text("Edit") }
+                OutlinedButton(onClick = userActions.onMove) { Text("Move") }
             }
             TextButton(onClick = { showTags = !showTags }) { Text(if (showTags) "Hide tags" else "Tags") }
+        }
+        if (userActions != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(end = 12.dp)) {
+                TextButton(onClick = userActions.onAddToOsm) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add to OpenStreetMap")
+                }
+                Spacer(Modifier.weight(1f))
+                if (confirmDelete) {
+                    TextButton(onClick = { confirmDelete = false }) { Text("Keep") }
+                    TextButton(onClick = userActions.onDelete) { Text("Delete it", color = Neon.Magenta) }
+                } else {
+                    TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = Neon.Magenta) }
+                }
+            }
+            if (confirmDelete) {
+                Text(
+                    "Delete this camera from your phone? This can't be undone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Neon.TextDim
+                )
+            }
         }
         if (showTags) {
             Spacer(Modifier.height(6.dp))
@@ -153,6 +184,9 @@ fun CameraDetailCard(
         }
     }
 }
+
+/** What you can do with a camera you added yourself. */
+class UserCameraActions(val onEdit: () -> Unit, val onMove: () -> Unit, val onDelete: () -> Unit, val onAddToOsm: () -> Unit)
 
 @Composable
 private fun InfoRow(label: String, value: String) {
@@ -254,7 +288,9 @@ fun LayersSheet(
     onCones: (Boolean) -> Unit,
     onStyle: (MapStyle) -> Unit,
     onClearCache: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    userCameraCount: Int = 0,
+    onExportUserCameras: () -> Unit = {}
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Neon.PanelSolid) {
         Column(
@@ -291,6 +327,22 @@ fun LayersSheet(
                         shape = SegmentedButtonDefaults.itemShape(i, MapStyle.entries.size)
                     ) { Text(style.label) }
                 }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            SectionTitle("YOUR CAMERAS")
+            Text(
+                if (userCameraCount == 0) {
+                    "Tap + on the map to mark a camera you've spotted. They stay on this phone."
+                } else {
+                    "$userCameraCount added by you (white ring on the map). They stay on this phone unless you export them."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = Neon.TextDim
+            )
+            if (userCameraCount > 0) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = onExportUserCameras) { Text("Export as GeoJSON") }
             }
 
             Spacer(Modifier.height(18.dp))
