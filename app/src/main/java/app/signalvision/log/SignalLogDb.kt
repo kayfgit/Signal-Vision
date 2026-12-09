@@ -28,7 +28,18 @@ data class LoggedSource(
     val suspicion: Int,
     @ColumnInfo(name = "first_seen") val firstSeenMs: Long,
     @ColumnInfo(name = "last_seen") val lastSeenMs: Long
-)
+) {
+    companion object {
+        /** An updated record: newest name and maker if known, strongest flag, earliest and latest sighting. */
+        fun merge(old: LoggedSource, new: LoggedSource) = new.copy(
+            name = new.name ?: old.name,
+            vendor = new.vendor ?: old.vendor,
+            suspicion = maxOf(old.suspicion, new.suspicion),
+            firstSeenMs = minOf(old.firstSeenMs, new.firstSeenMs),
+            lastSeenMs = maxOf(old.lastSeenMs, new.lastSeenMs)
+        )
+    }
+}
 
 /** One reading of one signal with the phone's GPS position. */
 @Entity(
@@ -67,14 +78,16 @@ interface SignalLogDao {
     @Insert
     suspend fun insertSamples(samples: List<LoggedSample>)
 
+    @Query("SELECT * FROM sources WHERE id IN (:ids)")
+    suspend fun sourcesById(ids: List<String>): List<LoggedSource>
+
+    /** Stores a batch, keeping what's already known about each signal (first sighting, name, flags). */
     @Transaction
     suspend fun write(sources: List<LoggedSource>, samples: List<LoggedSample>) {
-        upsertSources(sources)
+        val known = sourcesById(sources.map { it.id }).associateBy { it.id }
+        upsertSources(sources.map { new -> known[new.id]?.let { LoggedSource.merge(it, new) } ?: new })
         insertSamples(samples)
     }
-
-    @Query("SELECT first_seen FROM sources WHERE id = :id")
-    suspend fun firstSeen(id: String): Long?
 
     @Query(
         """
