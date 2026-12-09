@@ -13,7 +13,26 @@ class SurfaceCloudTest {
         assertTrue(c.add(1.2f, 0.01f, -2.05f))
         assertTrue(c.add(-1.01f, 0.01f, -2.05f)) // negative side doesn't collide with positive
         assertEquals(3, c.count)
-        assertEquals(SurfaceCloud.UNKNOWN, c.strengths[0])
+        assertEquals(SurfaceCloud.UNKNOWN, c.levels[0])
+    }
+
+    @Test fun remembersWhenEachDotWasFound() {
+        val c = SurfaceCloud(voxelMeters = 0.1f)
+        c.add(0f, 0f, 0f, timeSec = 1.5f)
+        c.add(1f, 0f, 0f, timeSec = 4f)
+        assertEquals(1.5f, c.births[0], 0f)
+        assertEquals(4f, c.births[1], 0f)
+    }
+
+    @Test fun peakIgnoresUnknownDots() {
+        val c = SurfaceCloud(voxelMeters = 0.1f)
+        assertEquals(SurfaceCloud.UNKNOWN, c.peakLevel())
+        c.add(0f, 0f, 0f)
+        c.add(1f, 0f, 0f)
+        c.add(2f, 0f, 0f)
+        assertEquals(SurfaceCloud.UNKNOWN, c.peakLevel())
+        c.recolor { x, _, _ -> if (x < 0.5f) SurfaceCloud.UNKNOWN else -60f - x }
+        assertEquals(-61f, c.peakLevel(), 0f)
     }
 
     @Test fun tracksWhatTheGpuNeeds() {
@@ -27,8 +46,8 @@ class SurfaceCloudTest {
         assertTrue(c.dirtyFrom >= c.dirtyTo)
 
         c.recolor(from = 1) { x, _, _ -> x }
-        assertEquals(1f, c.strengths[1], 0f)
-        assertEquals(SurfaceCloud.UNKNOWN, c.strengths[0])
+        assertEquals(1f, c.levels[1], 0f)
+        assertEquals(SurfaceCloud.UNKNOWN, c.levels[0])
         assertEquals(1 to 2, c.dirtyFrom to c.dirtyTo)
         c.add(2f, 0f, 0f)
         assertEquals(1 to 3, c.dirtyFrom to c.dirtyTo)
