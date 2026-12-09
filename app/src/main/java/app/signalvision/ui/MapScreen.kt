@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationSearching
@@ -67,6 +68,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.signalvision.data.CameraDraft
+import app.signalvision.data.UserCameras
 import app.signalvision.ui.log.EstimatedSource
 import app.signalvision.ui.log.RecordFab
 import app.signalvision.ui.log.RecordingBanner
@@ -110,6 +113,18 @@ fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) 
     var showNearby by rememberSaveable { mutableStateOf(false) }
     var hasPermission by remember { mutableStateOf(vm.locationTracker.hasPermission()) }
     var centerOnFirstFix by remember { mutableStateOf(false) }
+
+    // ---- adding / moving / editing your own cameras ----
+    val userCameraCount by vm.userCameras.collectAsStateWithLifecycle()
+    var placing by remember { mutableStateOf<CameraEdit?>(null) }
+    var editing by remember { mutableStateOf<CameraEdit?>(null) }
+
+    fun startPlacing(edit: CameraEdit, lat: Double?, lon: Double?) {
+        vm.select(null)
+        logVm.select(null)
+        placing = edit
+        if (lat != null && lon != null) controller?.moveTo(lat, lon, 19.0)
+    }
 
     // ---- location permission + tracking tied to the screen lifecycle ----
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -203,6 +218,7 @@ fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) 
                     object : CameraMapController.Listener {
                         override fun onViewportChanged(bbox: app.signalvision.data.BBox, zoom: Double) = vm.onViewportChanged(bbox, zoom)
                         override fun onCameraTapped(id: String) {
+                            if (placing != null) return
                             logVm.select(null)
                             vm.select(id)
                         }
@@ -211,6 +227,7 @@ fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) 
                             logVm.select(null)
                         }
                         override fun onSignalTapped(id: String) {
+                            if (placing != null) return
                             vm.select(null)
                             logVm.select(id)
                         }
@@ -253,8 +270,12 @@ fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) 
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            AnimatedVisibility(visible = selected == null && logSelected == null) {
+            AnimatedVisibility(visible = selected == null && logSelected == null && placing == null) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.End) {
+                    HudFab(onClick = {
+                        val here = location
+                        startPlacing(CameraEdit(null, 0.0, 0.0, CameraDraft()), here?.latitude, here?.longitude)
+                    }) { Icon(Icons.Filled.AddLocationAlt, "Add a camera you spotted") }
                     RecordFab(recording, toggleRecording)
                     HudFab(onClick = { showLog = true }) { Icon(Icons.Filled.Timeline, "Signal log") }
                     HudFab(onClick = { showLayers = true }) { Icon(Icons.Filled.Layers, "Layers") }
@@ -291,7 +312,21 @@ fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) 
                             Intent(Intent.ACTION_VIEW, "geo:${cam.lat},${cam.lon}?q=${cam.lat},${cam.lon}(Camera)".toUri())
                         )
                     },
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                    modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+                    userActions = if (cam.isUserAdded) {
+                        UserCameraActions(
+                            onEdit = { editing = CameraEdit(cam.id, cam.lat, cam.lon, UserCameras.toDraft(cam.tags)) },
+                            onMove = {
+                                startPlacing(CameraEdit(cam.id, cam.lat, cam.lon, UserCameras.toDraft(cam.tags)), cam.lat, cam.lon)
+                            },
+                            onDelete = { vm.deleteUserCamera(cam.id) },
+                            onAddToOsm = {
+                                context.startActivitySafely(Intent(Intent.ACTION_VIEW, UserCameras.osmEditUrl(cam.lat, cam.lon).toUri()))
+                            }
+                        )
+                    } else {
+                        null
+                    }
                 )
             }
         }
@@ -314,9 +349,32 @@ fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) 
                         null
                     },
                     onDelete = { logVm.delete(item.summary.id) },
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                    modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+                    onMarkCamera = {
+                        val note = "Found by its ${if (item.summary.kind == "WIFI") "Wi-Fi" else "Bluetooth"} signal: ${logLabel(
+                            item.summary
+                        )}"
+                        startPlacing(CameraEdit(null, 0.0, 0.0, CameraDraft(note = note)), e.lat ?: e.centroidLat, e.lon ?: e.centroidLon)
+                    }
                 )
             }
+        }
+
+        placing?.let { p ->
+            Crosshair(Modifier.align(Alignment.Center))
+            PlacingPanel(
+                moving = p.id != null,
+                onMyLocation = ::onLocate,
+                onCancel = { placing = null },
+                onConfirm = {
+                    val (lat, lon) = controller?.center() ?: return@PlacingPanel
+                    placing = null
+                    if (p.id != null) vm.saveUserCamera(p.id, lat, lon, p.draft) else editing = p.copy(lat = lat, lon = lon)
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+            )
         }
 
         SnackbarHost(
@@ -339,7 +397,20 @@ fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) 
                 vm.clearCache()
                 showLayers = false
             },
-            onDismiss = { showLayers = false }
+            onDismiss = { showLayers = false },
+            userCameraCount = userCameraCount.size,
+            onExportUserCameras = { shareGeoJson(context, vm.exportUserCameras()) }
+        )
+    }
+    editing?.let { edit ->
+        CameraEditorSheet(
+            edit = edit,
+            onSave = { draft ->
+                editing = null
+                vm.saveUserCamera(edit.id, edit.lat, edit.lon, draft)
+                scope.launch { snackbar.showSnackbar("Saved on this phone. Tap it to edit or share with OpenStreetMap.") }
+            },
+            onDismiss = { editing = null }
         )
     }
     if (showLog) {

@@ -293,7 +293,8 @@ fun SignalLogCard(
     onClose: () -> Unit,
     onDirections: (() -> Unit)?,
     onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onMarkCamera: (() -> Unit)? = null
 ) {
     val s = item.summary
     val e = item.estimate
@@ -366,6 +367,9 @@ fun SignalLogCard(
                     Spacer(Modifier.width(6.dp))
                     Text("Directions")
                 }
+            }
+            if (onMarkCamera != null) {
+                OutlinedButton(onClick = onMarkCamera) { Text("It's a camera") }
             }
             TextButton(onClick = onDelete) {
                 Icon(Icons.Filled.DeleteOutline, null, Modifier.size(18.dp), tint = Neon.Magenta)
