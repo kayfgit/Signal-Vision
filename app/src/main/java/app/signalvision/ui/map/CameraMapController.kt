@@ -15,6 +15,7 @@ import app.signalvision.data.CameraKind
 import app.signalvision.data.Geo
 import app.signalvision.data.Sector
 import app.signalvision.ui.MapStyle
+import kotlin.math.pow
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -26,6 +27,7 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.expressions.Expression.exponential
 import org.maplibre.android.style.expressions.Expression.get
 import org.maplibre.android.style.expressions.Expression.has
 import org.maplibre.android.style.expressions.Expression.interpolate
@@ -50,13 +52,18 @@ import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
 import org.maplibre.android.style.layers.PropertyFactory.fillColor
 import org.maplibre.android.style.layers.PropertyFactory.fillOpacity
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineDasharray
 import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.textAnchor
 import org.maplibre.android.style.layers.PropertyFactory.textColor
 import org.maplibre.android.style.layers.PropertyFactory.textField
 import org.maplibre.android.style.layers.PropertyFactory.textFont
+import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
+import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
 import org.maplibre.android.style.layers.PropertyFactory.textIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.textOffset
 import org.maplibre.android.style.layers.PropertyFactory.textSize
 import org.maplibre.android.style.layers.PropertyFactory.visibility
 import org.maplibre.android.style.layers.SymbolLayer
@@ -82,7 +89,21 @@ class CameraMapController(
         fun onCameraTapped(id: String)
         fun onEmptyTap()
         fun onFollowModeChanged(isFollowing: Boolean)
+        fun onSignalTapped(id: String) {}
     }
+
+    /** A logged signal's estimated location on the map. */
+    data class SignalMarker(
+        val id: String,
+        val lat: Double,
+        val lon: Double,
+        /** Radius of the "probably within" circle, metres. */
+        val radiusM: Double,
+        val label: String,
+        val selected: Boolean,
+        /** Only a rough area (not enough walking for a real estimate). */
+        val rough: Boolean
+    )
 
     private var style: Style? = null
     private var currentStyle: MapStyle? = null
@@ -94,6 +115,8 @@ class CameraMapController(
     private var lastLocation: Location? = null
     private var locationEnabled = false
     private var following = false
+    private var heatCells: List<app.signalvision.log.HeatCell> = emptyList()
+    private var signalMarkers: List<SignalMarker> = emptyList()
 
     init {
         map.uiSettings.apply {
@@ -148,6 +171,7 @@ class CameraMapController(
             addLayers(loaded)
             pushCameras()
             pushSelection()
+            pushSignals()
             if (locationEnabled || lastLocation != null) {
                 locationEnabled = true
                 activateLocation(loaded)
@@ -162,6 +186,14 @@ class CameraMapController(
         cameras = list
         showCones = cones
         pushCameras()
+    }
+
+    /** The selected signal's readings as heat cells, and estimated signal locations. */
+    fun setSignals(cells: List<app.signalvision.log.HeatCell>, markers: List<SignalMarker>) {
+        if (cells === heatCells && markers == signalMarkers) return
+        heatCells = cells
+        signalMarkers = markers
+        pushSignals()
     }
 
     fun setSelected(camera: Camera?) {
@@ -233,6 +265,10 @@ class CameraMapController(
         val r = dp(22).toFloat()
         val box = RectF(screen.x - r, screen.y - r, screen.x + r, screen.y + r)
 
+        map.queryRenderedFeatures(box, LAYER_SIG_POINT).firstOrNull()?.getStringProperty("id")?.let {
+            listener.onSignalTapped(it)
+            return true
+        }
         val clusters = map.queryRenderedFeatures(box, LAYER_CLUSTERS)
         if (clusters.isNotEmpty()) {
             val f = clusters.first()
@@ -266,6 +302,41 @@ class CameraMapController(
 
         val cones = if (showCones) cameras.flatMap { c -> c.directions.map { coneFeature(c, it) } } else emptyList()
         s.getSourceAs<GeoJsonSource>(SOURCE_CONES)?.setGeoJson(FeatureCollection.fromFeatures(cones))
+    }
+
+    private fun pushSignals() {
+        val s = style ?: return
+        val cells = heatCells.map { c ->
+            Feature.fromGeometry(Point.fromLngLat(c.lon, c.lat)).apply {
+                addNumberProperty("s", app.signalvision.signals.Finder.strength(c.rssi.toFloat()))
+            }
+        }
+        s.getSourceAs<GeoJsonSource>(SOURCE_HEAT)?.setGeoJson(FeatureCollection.fromFeatures(cells))
+        // Cells are a few metres across: size the circles in metres at the cells' latitude.
+        val lat = heatCells.firstOrNull()?.lat ?: 0.0
+        val metersPerPixelZ0 = 78_271.517 * kotlin.math.cos(Math.toRadians(lat))
+        fun px(z: Int) = (HEAT_RADIUS_M / (metersPerPixelZ0 / 2.0.pow(z))).toFloat()
+        s.getLayerAs<CircleLayer>(
+            LAYER_HEAT
+        )?.setProperties(circleRadius(interpolate(exponential(2f), zoom(), stop(10, px(10)), stop(22, px(22)))))
+
+        val points = signalMarkers.map { m ->
+            Feature.fromGeometry(Point.fromLngLat(m.lon, m.lat)).apply {
+                addStringProperty("id", m.id)
+                addStringProperty("label", m.label)
+                addBooleanProperty("sel", m.selected)
+                addBooleanProperty("rough", m.rough)
+            }
+        }
+        s.getSourceAs<GeoJsonSource>(SOURCE_SIG_POINTS)?.setGeoJson(FeatureCollection.fromFeatures(points))
+        val areas = signalMarkers.filter { it.selected || signalMarkers.size == 1 }.map { m ->
+            val ring = (0..72).map { i ->
+                val (la, lo) = Geo.destination(m.lat, m.lon, i * 5.0, m.radiusM)
+                Point.fromLngLat(lo, la)
+            }
+            Feature.fromGeometry(Polygon.fromLngLats(listOf(ring))).apply { addBooleanProperty("rough", m.rough) }
+        }
+        s.getSourceAs<GeoJsonSource>(SOURCE_SIG_AREAS)?.setGeoJson(FeatureCollection.fromFeatures(areas))
     }
 
     private fun pushSelection() {
@@ -352,6 +423,28 @@ class CameraMapController(
         s.addSource(GeoJsonSource(SOURCE_CONES, FeatureCollection.fromFeatures(emptyList())))
         s.addSource(GeoJsonSource(SOURCE_SELECTED, FeatureCollection.fromFeatures(emptyList())))
 
+        // Signal log: heat cells under everything else.
+        s.addSource(GeoJsonSource(SOURCE_HEAT, FeatureCollection.fromFeatures(emptyList())))
+        s.addSource(GeoJsonSource(SOURCE_SIG_AREAS, FeatureCollection.fromFeatures(emptyList())))
+        s.addSource(GeoJsonSource(SOURCE_SIG_POINTS, FeatureCollection.fromFeatures(emptyList())))
+        s.addLayer(
+            CircleLayer(LAYER_HEAT, SOURCE_HEAT).withProperties(
+                circleColor(
+                    interpolate(
+                        linear(),
+                        get("s"),
+                        stop(0f, Expression.color("#CCE0F2".toColorInt())),
+                        stop(0.33f, Expression.color("#00F0FF".toColorInt())),
+                        stop(0.66f, Expression.color("#05FFA1".toColorInt())),
+                        stop(1f, Expression.color("#FCEE0A".toColorInt()))
+                    )
+                ),
+                circleRadius(6f),
+                circleBlur(0.7f),
+                circleOpacity(0.8f)
+            )
+        )
+
         val color = kindColor()
 
         s.addLayer(
@@ -415,6 +508,50 @@ class CameraMapController(
             ).withFilter(clustered)
         )
 
+        val magenta = "#FF2A6D".toColorInt()
+        s.addLayer(
+            FillLayer(LAYER_SIG_AREA_FILL, SOURCE_SIG_AREAS).withProperties(
+                fillColor(magenta),
+                fillOpacity(Expression.switchCase(get("rough"), literal(0.06f), literal(0.14f)))
+            )
+        )
+        // Solid outline for an estimate, dashed for a rough area.
+        s.addLayer(
+            LineLayer(LAYER_SIG_AREA_LINE, SOURCE_SIG_AREAS).withProperties(
+                lineColor(magenta),
+                lineWidth(1.5f),
+                lineOpacity(0.8f)
+            ).withFilter(Expression.eq(get("rough"), literal(false)))
+        )
+        s.addLayer(
+            LineLayer(LAYER_SIG_AREA_DASH, SOURCE_SIG_AREAS).withProperties(
+                lineColor(magenta),
+                lineWidth(1.5f),
+                lineOpacity(0.8f),
+                lineDasharray(arrayOf(2f, 2f))
+            ).withFilter(Expression.eq(get("rough"), literal(true)))
+        )
+        s.addLayer(
+            CircleLayer(LAYER_SIG_POINT, SOURCE_SIG_POINTS).withProperties(
+                circleColor(Expression.switchCase(get("sel"), Expression.color(magenta), Expression.color("#0A0E14".toColorInt()))),
+                circleRadius(Expression.switchCase(get("sel"), literal(7f), literal(5f))),
+                circleStrokeColor(magenta),
+                circleStrokeWidth(2f)
+            )
+        )
+        s.addLayer(
+            SymbolLayer(LAYER_SIG_LABEL, SOURCE_SIG_POINTS).withProperties(
+                textField(get("label")),
+                textFont(arrayOf("Noto Sans Regular")),
+                textSize(11f),
+                textColor(magenta),
+                textHaloColor("#0A0E14".toColorInt()),
+                textHaloWidth(1.5f),
+                textOffset(arrayOf(0f, 1.3f)),
+                textAnchor(Property.TEXT_ANCHOR_TOP)
+            )
+        )
+
         s.addLayer(
             CircleLayer(LAYER_SELECTED, SOURCE_SELECTED).withProperties(
                 circleColor(Color.TRANSPARENT),
@@ -441,5 +578,17 @@ class CameraMapController(
         private const val LAYER_CLUSTERS = "sv-clusters"
         private const val LAYER_CLUSTER_COUNT = "sv-cluster-count"
         private const val LAYER_SELECTED = "sv-selected"
+        private const val SOURCE_HEAT = "sv-heat"
+        private const val SOURCE_SIG_AREAS = "sv-sig-areas"
+        private const val SOURCE_SIG_POINTS = "sv-sig-points"
+        private const val LAYER_HEAT = "sv-heat"
+        private const val LAYER_SIG_AREA_FILL = "sv-sig-area-fill"
+        private const val LAYER_SIG_AREA_LINE = "sv-sig-area-line"
+        private const val LAYER_SIG_AREA_DASH = "sv-sig-area-dash"
+        private const val LAYER_SIG_POINT = "sv-sig-point"
+        private const val LAYER_SIG_LABEL = "sv-sig-label"
+
+        /** Heat cells are 4 m squares; circles a bit bigger overlap into a smooth patch. */
+        private const val HEAT_RADIUS_M = 3.5
     }
 }

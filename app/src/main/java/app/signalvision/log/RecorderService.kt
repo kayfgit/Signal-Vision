@@ -171,7 +171,7 @@ class RecorderService : Service() {
 
     private fun notification(samples: Int, signals: Int, gpsReady: Boolean): Notification {
         val nm = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm?.getNotificationChannel(CHANNEL) == null) {
+        if (nm?.getNotificationChannel(CHANNEL) == null) {
             nm?.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Signal recording", NotificationManager.IMPORTANCE_LOW).apply {
                     description = "Shown while Signal Vision is logging signals with your location"

@@ -82,11 +82,14 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.signalvision.data.BleScanner
 import app.signalvision.data.WifiScanner
+import app.signalvision.log.Recording
 import app.signalvision.signals.Finder
 import app.signalvision.signals.SignalKind
 import app.signalvision.signals.SignalSource
 import app.signalvision.signals.Suspicion
 import app.signalvision.signals.Trend
+import app.signalvision.ui.log.RecordIconButton
+import app.signalvision.ui.log.rememberRecordToggle
 import app.signalvision.ui.startActivitySafely
 import app.signalvision.ui.theme.HudTitle
 import app.signalvision.ui.theme.Neon
@@ -205,6 +208,8 @@ private fun Header(sources: List<SignalSource>, finderOpen: Boolean, onCloseFind
                 color = Neon.TextDim
             )
         }
+        val recording by Recording.state.collectAsStateWithLifecycle()
+        RecordIconButton(recording, rememberRecordToggle())
         IconButton(onClick = onAbout) { Icon(Icons.Outlined.Info, "About", tint = Neon.TextDim) }
     }
 }
