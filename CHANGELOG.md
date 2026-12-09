@@ -4,6 +4,31 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-12-09
+
+**TL;DR**
+- The AR view no longer covers the room in dots. The app still maps the surfaces, but keeps the points invisible.
+- Only the surfaces where the signal is strongest light up, brightest in the middle and fading around it, so the glowing patch itself shows where the signal comes from.
+- A tight bright spot means the source is close; a wider, softer glow means it's further away or behind a wall.
+- New points flash faintly for a moment as they're mapped, so you can still see the scan working.
+
+### Changed
+- Surface dots now store the expected signal level in dBm instead of a 0–1 colour. A dot is visible only if its
+  level is within 3 dB of the strongest dot's (`Glow.FALLOFF_DB`), with a smooth fade, a slow pulse and a white-hot
+  core. Lit dots are drawn with additive blending so they bloom together; invisible dots are skipped in the shader.
+  When the signal is the same everywhere, everything mapped glows evenly instead of inventing a hotspot.
+- Newly mapped dots flash pale for 1.2 s.
+- Legend and hints describe the glow (fainter → strongest). The "Signal on surfaces" layer description is updated.
+- Version 0.10.0 (versionCode 12).
+
+### Added
+- Tests: the glow rule, the peak level, and simulated walls where a source 0.4 m in front lights only a patch within
+  0.5 m of it, and one 2 m behind lights a wider patch centred on it.
+
+### Known issues
+- Not tested on a phone yet. Still open from 0.5.0: dots may not sit exactly on the walls, which now shows as the
+  glow being slightly off the surface.
+
 ## [0.9.0] - 2026-12-09
 
 **TL;DR**

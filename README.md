@@ -9,7 +9,7 @@
 
 ---
 
-## Features (v0.9.0)
+## Features (v0.10.0)
 
 The app has five tabs.
 
@@ -21,13 +21,15 @@ The app has five tabs.
   - Tap a signal for the hot/cold finder: gauge, ticks that speed up as you get closer, warmer/colder, rough distance.
   - Only sees devices that broadcast their own network or Bluetooth signal; Wi-Fi is limited to ~4 scans per 2 minutes
     by Android (Developer options › "Wi-Fi scan throttling" off makes it faster). The connected network is read every second.
-- **AR view** (ARCore): the room's surfaces fill with little dots (densely on phones with ARCore depth). Pick a
-  signal and walk around: dots go from pale (none or weak) to cyan, green and yellow (strong), and rippling rings mark
-  where the signal most likely comes from (an arrow at the screen edge when it's out of view). The phone can only
-  measure where it is, so wall colours are *predicted* by a radio model fitted to your readings, which also lets it
-  point to sources across the room or behind a wall. Works best with your own Wi-Fi network or a Bluetooth device,
+- **AR view** (ARCore): the app maps the room's surfaces as invisible points (densely on phones with ARCore depth;
+  new ones flash briefly as they're found). Pick a signal and walk around: only the surfaces where the signal is
+  strongest light up, glowing brightest at the peak and fading around it, so the glowing patch itself marks where the
+  signal comes from: a tight spot when it's close, a wider soft glow when it's further or behind a wall. Rippling
+  rings mark the estimated source (an arrow at the screen edge when it's out of view). The phone can only measure
+  where it is, so the glow is *predicted* by a radio model fitted to your readings, which also lets it point to
+  sources across the room or behind a wall. Works best with your own Wi-Fi network or a Bluetooth device,
   which update often.
-  - **Layers** (button at the top): switch each on or off. *Signal on surfaces* (the dots above), *Readings* (an orb
+  - **Layers** (button at the top): switch each on or off. *Signal on surfaces* (the glow above), *Readings* (an orb
     where each reading was taken), *Mapped cameras* (OSM cameras and yours as coloured diamonds with type and distance,
     up to 150 m), *Logged signals* (estimated spots from the map's signal log), *IR lights* (the IR/Lens detector run on
     the AR camera picture) and *Cell signal* (mobile network type, operator, dBm and nearby cells).
