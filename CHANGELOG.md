@@ -4,6 +4,40 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-09
+
+**TL;DR**
+- The AR view now has layers you can switch on and off: the coloured signal dots, where readings were taken, mapped cameras, your logged signals, infrared lights and mobile signal strength.
+- Mapped cameras (from OpenStreetMap and the ones you added) show up in the camera view as coloured diamonds with their type and distance, up to 150 m away. Logged signals show where the map thinks they are.
+- They're placed using GPS and the compass, so expect them to be a few metres or degrees off; they settle as you move around. A note at the top says how it's going.
+- The IR layer looks for night-vision lights in the AR picture, and the cell layer shows your mobile network, its strength and how many cells are nearby.
+
+### Added
+- AR layers sheet (layers button in the top bar, replacing the readings button): Signal on surfaces, Readings,
+  Mapped cameras, Logged signals, IR lights, Cell signal. Surfaces, cameras, logged signals and cell are on by default.
+- `GeoAnchor`: ties ARCore's world to the map. The compass-minus-AR heading difference is averaged on the circle
+  (running average, ~3 s), and each GPS fix (≤40 m accuracy, last 2 minutes, up to 40) is paired with the phone's AR
+  position, so GPS jitter averages out while ARCore keeps the motion exact. Unit-tested for heading wrap-around,
+  jitter, walking and stale fixes.
+- Camera and logged-signal markers: diamonds on stalks (cameras, 3 m up, colour by type, "(yours)" for your own) and
+  magenta dots (logged signals), scaled by distance, with labels. Cameras within 300 m are loaded quietly (cache
+  first) as you move. Status chip: waiting for GPS, line up the compass, counts in range, unsteady compass warning.
+- IR layer: the IR/Lens spot detector and tracker run on ARCore's CPU camera image every second frame on a worker
+  thread; confirmed lights are drawn as purple rings. Images are analysed in memory and dropped.
+- Cell layer: serving and neighbour cells (5G, LTE, 3G, 2G, CDMA) with operator, dBm and level, refreshed every 3 s
+  (fresh readings on Android 10+). Only reads what the phone's modem already reports.
+
+### Changed
+- A new AR session also resets the GPS/compass tie (ARCore's world changes between sessions).
+- The source rings and arrow only show while the surfaces or readings layer is on.
+- About text covers the cell layer. Version 0.8.0 (versionCode 10).
+
+### Known issues
+- Not tested on a phone yet: marker alignment depends on the compass and GPS quality of each phone. See the AR layers
+  checklist in docs/DEVICE-TESTING.md.
+- The IR layer uses ARCore's small camera image, so it's less sensitive than the IR/Lens tab.
+- Carried over: AR surface dots don't stick to walls yet (0.5.0); lens scanner marks too many reflective surfaces.
+
 ## [0.7.0] - 2026-12-09
 
 **TL;DR**
