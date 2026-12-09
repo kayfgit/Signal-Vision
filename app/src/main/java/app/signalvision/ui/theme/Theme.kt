@@ -1,9 +1,11 @@
 package app.signalvision.ui.theme
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -52,7 +54,14 @@ private val typography = Typography().run {
 
 val HudTitle = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 3.sp)
 
+/** Default colour for text and icons that don't set one: light, for the dark theme. */
+val ContentColor = Color(0xFFE6F1F7)
+
 @Composable
 fun SignalVisionTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colors, typography = typography, content = content)
+    MaterialTheme(colorScheme = colors, typography = typography) {
+        // Text() without a colour falls back to LocalContentColor, which is black outside a Surface.
+        // Screens draw straight onto the dark background, so set a light default for everything.
+        CompositionLocalProvider(LocalContentColor provides ContentColor, content = content)
+    }
 }
