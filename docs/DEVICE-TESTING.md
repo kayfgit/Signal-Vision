@@ -5,7 +5,7 @@
 - This is a checklist for the next time the phone is connected to the PC: install, run the tests below, and note what happens.
 - Camera scanner: does the TV-remote test light up, do the marks sit on the lights, does blink mode ignore lamps. Known issue: too many reflections get marked.
 - Signal scan: do your own router and devices show up, does anything get flagged by mistake, and does the hot/cold finder lead you to a device.
-- AR view: do the dots stick to the walls, do they get more colourful towards your router, and do the rings end up near it.
+- AR and recording: do the AR dots stick to the walls and lead to your router; does recording keep going with the screen off, and does your router's pin on the map land near the real thing.
 
 ---
 
@@ -15,7 +15,7 @@
 # Phone: Settings › Developer options › Wireless debugging › Pair device with pairing code
 adb pair <phone-ip>:<pairing-port>        # enter the 6-digit code
 adb connect <phone-ip>:<debug-port>
-adb install -r dist/SignalVision-0.5.0.apk   # or app/build/outputs/apk/release/app-release.apk
+adb install -r dist/SignalVision-0.6.0.apk   # or app/build/outputs/apk/release/app-release.apk
 adb logcat -c && adb logcat '*:W' AndroidRuntime:E CameraX:D > scanner-log.txt   # keep running while testing
 ```
 
@@ -81,6 +81,25 @@ Tap the **AR VIEW** tab. The first time, Android may ask to install or update "G
 | A12 | Walk around a lot, watch smoothness | No stutter as dots pile up (up to 40,000); note the phone model if it lags |
 | A13 | Phone without ARCore (if you have one) | A message explains AR isn't supported; other tabs work |
 
+## Recording and signal map checklist
+
+Best done outside, walking around a block, or around your home with your own router as the target.
+
+| # | Test | Expected |
+| --- | --- | --- |
+| R1 | Map tab, tap the red record button | Asks for location / nearby devices / notifications if needed, then a "REC 00:00" banner appears and a "Recording signals" notification |
+| R2 | Stand still for 30 s | Banner says WAITING FOR GPS until there's an accurate fix, then counts readings slowly |
+| R3 | Walk for 5 minutes, screen on | Readings and signals go up steadily |
+| R4 | Lock the phone and keep walking 5 minutes | Notification keeps counting (mostly Wi-Fi with the screen off: Android pauses Bluetooth scans) |
+| R5 | Stop from the notification | Notification goes away; the map's record button is no longer red |
+| R6 | Signal log button (timeline icon) | List of recorded signals, camera-like ones first, with reading counts |
+| R7 | Pick your router (or a signal you walked around) | Map flies there; coloured spots along your path, greener/yellower near it; a pin with a circle, or a dashed area with a tip |
+| R8 | Compare the pin with where it really is | Note the distance. Expect within ~10–20 m with a walk around it; worse along a single street |
+| R9 | "Show estimated locations" switch | Pins with names for every signal with enough readings; tap one to open its card |
+| R10 | Delete one signal, then "Delete the whole log" | It disappears; then the list is empty |
+| R11 | Signals tab header | Red record button there starts/stops the same recording |
+| R12 | Record with the Signals tab open, finder on a Wi-Fi network | Finder still works (scanners are shared) |
+
 ## Tabs and look
 
 - Back from AR, Map or IR/Lens returns to Signals; back on Signals leaves the app (or closes the finder first).
@@ -105,6 +124,9 @@ Tap the **AR VIEW** tab. The first time, Android may ask to install or update "G
 | Finder smoothing, trend windows, distance model | `signals/SignalStore.kt`, `signals/Finder.kt` |
 | Wi-Fi scan interval (normal / while tracking) | `ui/signals/SignalsViewModel.kt` |
 | AR reading spacing, orb size and placement | `ar/SignalTrail.kt`, `ui/ar/ArState.kt` |
+| What gets logged (GPS accuracy/age, interval, standing still, max reading age) | `log/SampleGate.kt`, `log/SampleRecorder.kt` |
+| Outdoor fit (exponent, margin, grid, uncertainty discount), heat cell size, hearing range | `ar/SourceModel.kt` (`FitSpec.OUTDOOR`), `log/SourceLocator.kt` |
+| Recording Wi-Fi interval, GPS interval, write interval | `log/RecorderService.kt` |
 | Source fit: path-loss exponent, min readings/spread/sideways/dB range, search margin | `ar/SourceModel.kt` |
 | Dot colour curve (which dBm counts as pale/strong), pre-fit colour radius | `ar/SourceModel.kt` (`displayStrength`), `ar/SignalField.kt` |
 | Dot grid size and max dots; depth samples per frame and depth range; dot size | `ar/SurfaceCloud.kt`, `ui/ar/SurfaceScanner.kt`, `ui/ar/PointCloudRenderer.kt` |
@@ -121,4 +143,6 @@ Tap the **AR VIEW** tab. The first time, Android may ask to install or update "G
 - **AR drift**: ARCore tracking can drift on long walks or in featureless spaces; dots may double up or shift slightly.
 - **Dots in the wrong place**: if dots float in mid-air or come out mirrored/rotated, the depth-to-world conversion doesn't match this phone (`ui/ar/SurfaceScanner.kt`). Send a screenshot.
 - **Predicted colours**: the colours come from a simple radio model. Thick walls, metal and bodies can push the source estimate off, sometimes by a lot.
+- **GPS indoors / in narrow streets**: fixes worse than 25 m are skipped, so recording may log nothing indoors. That's on purpose (bad positions make bad maps).
+- **Recording killed by the phone**: some brands (Xiaomi, Samsung, Huawei) stop foreground services to save battery. If the notification disappears by itself, allow Signal Vision to run in the background in the battery settings.
 - **Connected-network reading**: Android refreshes the connected network's strength every few seconds on some phones, even though the app asks every second.

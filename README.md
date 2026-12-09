@@ -1,15 +1,15 @@
 # Signal Vision
 
 **TL;DR**
-- An Android app that shows the invisible signals around you: the Wi-Fi networks and Bluetooth devices nearby, how strong they are in the room (through the camera, in AR), and infrared light.
+- An Android app that shows the invisible signals around you: the Wi-Fi networks and Bluetooth devices nearby, how strong they are in the room (through the camera, in AR), where they are on a map as you walk around, and infrared light.
 - Signals that look like they come from cameras are flagged, and a map shows the cameras volunteers have mapped on OpenStreetMap.
 - It only listens: it never connects to devices or networks, and everything stays on the phone.
-- Steps 1–3 of the plan in [docs/HANDOFF.md](docs/HANDOFF.md) are done, plus an AR view. Next: signal logging and heatmaps.
+- Steps 1–4 of the plan in [docs/HANDOFF.md](docs/HANDOFF.md) are done, plus an AR view. Next: adding your own cameras to the map.
 - To try it, install the APK from the latest CI run (or build it yourself, see below).
 
 ---
 
-## Features (v0.5.0)
+## Features (v0.6.0)
 
 The app has four tabs.
 
@@ -31,6 +31,13 @@ The app has four tabs.
   cameras mapped on OpenStreetMap (`man_made=surveillance`, `highway=speed_camera`), loaded for the visible area once you
   zoom in. Data from [QLever](https://qlever.dev/osm-planet), with the public Overpass API servers as a backup.
   Kinds colour-coded and filterable, view cones, details card, nearest list, location puck, offline cache.
+  - **Signal recording** (red button, also in the Signals header): logs the signals it hears with your GPS position
+    while you walk, also with the screen off (a notification shows it's running and has a Stop button). Stored in
+    a database on the phone only.
+  - **Signal log**: every recorded signal with its number of readings; pick one to see where you measured it as
+    coloured spots (pale weak → yellow strong) and where it probably is: a pin with a "probably within" circle, or a
+    dashed rough area with a tip on how to walk to pin it down. A switch shows estimated pins for all signals.
+    Delete one signal or the whole log at any time.
 - **IR / Lens**: the camera looks for infrared light and lens reflections.
   - *IR LEDs*: steady purple-white dots from night-vision illuminators. Self-test with a TV remote.
   - *Lens · blink*: blinks the flashlight and keeps only reflections that blink with it.
@@ -87,13 +94,17 @@ To refresh the camera vendor list, follow the instructions at the top of `tools/
 | Signal smoothing, history, expiry; hot/cold maths | `signals/SignalStore.kt`, `signals/Finder.kt` |
 | Wi-Fi and Bluetooth LE scanning (Android) | `data/WifiScanner.kt`, `data/BleScanner.kt` |
 | Signal scan screen and finder | `ui/signals/SignalsViewModel.kt`, `ui/signals/SignalsScreen.kt` |
+| One set of scanners shared by the screens and the recorder | `signals/SignalHub.kt` |
+| Which readings to log, GPS → local metres, 4 m heat cells, outdoor source estimate | `log/SampleGate.kt`, `log/SampleRecorder.kt`, `log/LocalFrame.kt`, `log/SourceLocator.kt` |
+| Signal log database (Room) and the recording service | `log/SignalLogDb.kt`, `log/RecorderService.kt` |
+| Signal log on the map: record button, log sheet, card, heat and estimate layers | `ui/log/SignalLogViewModel.kt`, `ui/log/SignalLogUi.kt`, `ui/map/CameraMapController.kt` |
 | AR maths (world → screen, edge arrows, depth pixel → world), readings along your walk | `ar/ArMath.kt`, `ar/DepthMath.kt`, `ar/SignalTrail.kt` |
 | Locating the source (path-loss fit), dot colours, surface dot store | `ar/SourceModel.kt`, `ar/SignalField.kt`, `ar/SurfaceCloud.kt` |
 | AR view: ARCore session, camera background and surface dots (OpenGL), depth scanning, overlay, signal picker | `ui/ar/ArRenderer.kt`, `ui/ar/BackgroundRenderer.kt`, `ui/ar/PointCloudRenderer.kt`, `ui/ar/SurfaceScanner.kt`, `ui/ar/ArState.kt`, `ui/ar/ArScreen.kt` |
 | Tabs | `ui/NavBar.kt`, `MainActivity.kt` |
 | Camera vendor list (generated, see below) | `app/src/main/assets/vendors.tsv`, `tools/gen_vendors.py` |
 
-Stack: Kotlin 2.5, Jetpack Compose (Material 3), MapLibre Android 13.8, CameraX 1.7, ARCore 1.58, OkHttp 5, kotlinx.serialization,
+Stack: Kotlin 2.5, Jetpack Compose (Material 3), MapLibre Android 13.8, CameraX 1.7, ARCore 1.58, Room 2.8 (KSP), OkHttp 5, kotlinx.serialization,
 Gradle 9.9 / AGP 9.5. Native Kotlin was chosen because later steps need low-level camera, Wi-Fi, BLE and sensor access.
 
 ## Privacy and legal
@@ -105,6 +116,8 @@ Gradle 9.9 / AGP 9.5. Native Kotlin was chosen because later steps need low-leve
 - The scanner analyses camera frames in memory on the phone. Nothing is recorded, saved or uploaded.
 - The signal scan only reads what Wi-Fi networks and Bluetooth devices broadcast openly. It never connects,
   pairs or sends anything to them, and the list (addresses included) stays in memory on the phone.
+- Recording is off until you start it. The signal log (signal addresses and names, strength, GPS position, time)
+  is stored in a database on the phone only, excluded from backups, and can be deleted from the map's signal log.
 - Vendor data: IEEE MAC registry via [oui-data](https://github.com/silverwind/oui-data) (BSD-2-Clause) and Bluetooth SIG
   company IDs via [bluetooth-numbers](https://github.com/koenvervloesem/bluetooth-numbers-database) (MIT).
 - Camera data © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/).
@@ -119,7 +132,7 @@ From [docs/HANDOFF.md](docs/HANDOFF.md):
 1. ~~MVP: map with OSM cameras around the user~~ (v0.1.0)
 2. ~~IR LED / lens-glint detector using the live camera~~ (v0.2.0)
 3. ~~Wi-Fi + BLE scanner with camera-vendor flagging and a hot/cold finder~~ (v0.3.0)
-4. GPS-tagged logging, heatmap and source-location estimates
+4. ~~GPS-tagged logging, heatmap and source-location estimates~~ (v0.6.0)
 5. User-added cameras
 6. AR overlay with switchable layers (v0.5.0: one signal at a time as coloured surface dots with a source estimate; readings layer toggle)
 7. Extras (ultrasound, UWB, SDR)
