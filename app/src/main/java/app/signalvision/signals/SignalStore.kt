@@ -35,7 +35,9 @@ data class SignalSource(
     val frequencyMhz: Int?,
     val txPower: Int?,
     /** Made-up address (randomised), so the maker can't be told from it. */
-    val privateAddress: Boolean
+    val privateAddress: Boolean,
+    /** The Wi-Fi network this phone is connected to. */
+    val connected: Boolean = false
 )
 
 /**
@@ -60,6 +62,13 @@ class SignalStore(private val vendors: VendorDb) {
     }
 
     private val entries = LinkedHashMap<String, Entry>()
+    private var connectedAddress: String? = null
+
+    /** The BSSID of the Wi-Fi network the phone is connected to, or null. */
+    @Synchronized
+    fun setConnected(address: String?) {
+        connectedAddress = address?.let(Mac::normalize)
+    }
 
     @Synchronized
     fun add(o: Observation) {
@@ -92,7 +101,7 @@ class SignalStore(private val vendors: VendorDb) {
 
     fun addAll(observations: Iterable<Observation>) = observations.forEach(::add)
 
-    /** Current sources, likely cameras first, then strongest signal first. Drops ones not seen for a while. */
+    /** Current sources, strongest signal first. Drops ones not seen for a while. */
     @Synchronized
     fun snapshot(nowMs: Long): List<SignalSource> {
         entries.values.removeAll { nowMs - it.lastSeenMs > staleAfter(it.kind) }
@@ -110,10 +119,15 @@ class SignalStore(private val vendors: VendorDb) {
                 lastSeenMs = e.lastSeenMs,
                 frequencyMhz = e.frequencyMhz,
                 txPower = e.txPower,
-                privateAddress = e.privateAddress
+                privateAddress = e.privateAddress,
+                connected = e.kind == SignalKind.WIFI && e.address == connectedAddress
             )
-        }.sortedWith(compareByDescending<SignalSource> { it.assessment.level.ordinal }.thenByDescending { it.smoothedRssi })
+        }.sortedByDescending { it.smoothedRssi }
     }
+
+    /** The latest reading of one source, or null. */
+    @Synchronized
+    fun latest(id: String): RssiSample? = entries[id]?.history?.lastOrNull()
 
     /** Recent signal strength samples (last minute) for one source. */
     @Synchronized

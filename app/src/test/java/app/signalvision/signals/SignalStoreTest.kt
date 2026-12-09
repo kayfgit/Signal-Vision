@@ -11,13 +11,24 @@ class SignalStoreTest {
     private fun ble(mac: String, name: String?, rssi: Int, t: Long, public: Boolean? = null, ids: List<Int> = emptyList()) =
         Observation(SignalKind.BLE, mac, name, rssi, t, companyIds = ids, addressIsPublic = public)
 
-    @Test fun likelyCamerasComeFirstThenStrongest() {
+    @Test fun strongestFirstWithCameraFlags() {
         val s = SignalStore(vendors)
         s.add(wifi("00:11:22:33:44:55", "Home", -40, 1000))
         s.add(wifi("44:19:B6:00:00:01", "Casa", -80, 1000))
         s.add(wifi("00:11:22:33:44:66", "Neighbour", -70, 1000))
-        assertEquals(listOf("Casa", "Home", "Neighbour"), s.snapshot(2000).map { it.name })
-        assertEquals(Suspicion.LIKELY, s.snapshot(2000).first().assessment.level)
+        val list = s.snapshot(2000)
+        assertEquals(listOf("Home", "Neighbour", "Casa"), list.map { it.name })
+        assertEquals(Suspicion.LIKELY, list.last().assessment.level)
+    }
+
+    @Test fun marksTheConnectedNetworkAndGivesTheLatestReading() {
+        val s = SignalStore(vendors)
+        s.add(wifi("00:11:22:33:44:55", "Home", -40, 1000))
+        s.add(wifi("00:11:22:33:44:55", "Home", -45, 2000))
+        s.add(wifi("00:11:22:33:44:66", "Neighbour", -70, 1000))
+        s.setConnected("00-11-22-33-44-55")
+        assertEquals(listOf(true, false), s.snapshot(2500).map { it.connected })
+        assertEquals(RssiSample(2000, -45), s.latest(SignalStore.idOf(SignalKind.WIFI, "00:11:22:33:44:55")))
     }
 
     @Test fun smoothsAndKeepsHistory() {
