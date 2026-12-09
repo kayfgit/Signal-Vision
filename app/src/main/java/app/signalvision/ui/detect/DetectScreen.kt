@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.util.Size
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -36,7 +35,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.FlashlightOn
@@ -88,8 +86,7 @@ import app.signalvision.ui.theme.Neon
 import kotlin.math.max
 
 @Composable
-fun DetectScreen(vm: DetectViewModel, onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
+fun DetectScreen(vm: DetectViewModel) {
     val context = LocalContext.current
     var hasPermission by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -118,10 +115,6 @@ fun DetectScreen(vm: DetectViewModel, onBack: () -> Unit) {
                 modifier = Modifier.align(Alignment.Center)
             )
         }
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(4.dp)
-        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to map", tint = Neon.Cyan) }
     }
 }
 
@@ -202,7 +195,7 @@ private fun Scanner(vm: DetectViewModel) {
             Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(start = 56.dp, end = 12.dp, top = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             StatusBar(analysis, mode)
         }
@@ -260,8 +253,8 @@ private fun StatusBar(analysis: DetectViewModel.Analysis, mode: ScanMode) {
                 when {
                     analysis.fps == 0f -> "STARTING CAMERA…"
                     found == 0 -> "SCANNING… NOTHING FOUND YET"
-                    found == 1 -> "1 POSSIBLE CAMERA"
-                    else -> "$found POSSIBLE CAMERAS"
+                    mode == ScanMode.IR -> if (found == 1) "1 IR LIGHT" else "$found IR LIGHTS"
+                    else -> if (found == 1) "1 POSSIBLE LENS" else "$found POSSIBLE LENSES"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = if (found > 0) Neon.Yellow else Neon.TextDim

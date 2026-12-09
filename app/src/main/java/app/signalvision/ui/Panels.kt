@@ -263,7 +263,7 @@ fun LayersSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
-            SectionTitle("LAYERS")
+            SectionTitle("MAPPED CAMERAS · OPENSTREETMAP")
             CameraKind.entries.forEach { kind ->
                 SwitchRow(
                     dotColor = kindColor(kind.color),
@@ -361,12 +361,12 @@ fun AboutDialog(onDismiss: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "A map of the surveillance cameras around you, plus scanners that look for hidden cameras: " +
-                        "their infrared lights and lens reflections, and the Wi-Fi networks and Bluetooth signals " +
-                        "they broadcast. So you know where you're being watched."
+                    "Shows the invisible signals around you: the Wi-Fi networks and Bluetooth devices nearby, " +
+                        "their strength in the room through the camera (AR), the infrared light night-vision cameras " +
+                        "give off, and a map of cameras mapped on OpenStreetMap. Signals that look like cameras are flagged."
                 )
                 Text(
-                    "Shows where cameras are. Never connects to them, views their feeds or logs in to anything.",
+                    "It only listens. It never connects to devices or networks, views camera feeds or logs in to anything.",
                     color = Neon.Green
                 )
                 Text(

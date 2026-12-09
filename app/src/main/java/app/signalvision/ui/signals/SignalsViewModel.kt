@@ -25,6 +25,8 @@ import kotlinx.coroutines.launch
 /** Wi-Fi + Bluetooth scanning and the hot/cold finder. Results live in memory only. */
 class SignalsViewModel(app: Application) : AndroidViewModel(app) {
 
+    enum class Filter(val label: String) { ALL("ALL"), WIFI("WI-FI"), BLUETOOTH("BLUETOOTH"), FLAGGED("CAMERA-LIKE") }
+
     /** What the finder shows for the selected source. */
     data class FinderState(
         val source: SignalSource,
@@ -42,7 +44,7 @@ class SignalsViewModel(app: Application) : AndroidViewModel(app) {
     }.getOrDefault(VendorDb.EMPTY)
     private val store = SignalStore(vendors)
 
-    private val wifi = WifiScanner(app) { store.addAll(it) }
+    private val wifi = WifiScanner(app, onResults = { store.addAll(it) }, onConnected = { store.setConnected(it) })
     private val ble = BleScanner(app) { store.add(it) }
     val wifiState: StateFlow<WifiScanner.State> = wifi.state
     val bleState: StateFlow<BleScanner.State> = ble.state
@@ -56,16 +58,18 @@ class SignalsViewModel(app: Application) : AndroidViewModel(app) {
     private val _finder = MutableStateFlow<FinderState?>(null)
     val finder: StateFlow<FinderState?> = _finder.asStateFlow()
 
-    private val _showAll = MutableStateFlow(false)
-    val showAll: StateFlow<Boolean> = _showAll.asStateFlow()
+    private val _filter = MutableStateFlow(Filter.ALL)
+    val filter: StateFlow<Filter> = _filter.asStateFlow()
 
     private var tickJob: Job? = null
 
     fun start() {
         if (tickJob != null) return
         wifi.start(viewModelScope) {
-            val trackingWifi = _selectedId.value?.startsWith(SignalKind.WIFI.name) == true
-            if (trackingWifi && wifi.state.value != WifiScanner.State.THROTTLED) FINDER_WIFI_INTERVAL_MS else WIFI_INTERVAL_MS
+            // The connected network is read every second anyway; others need scans, which Android limits.
+            val tracked = _selectedId.value?.let { id -> _sources.value.find { it.id == id } }
+            val needsScans = tracked?.kind == SignalKind.WIFI && !tracked.connected
+            if (needsScans && wifi.state.value != WifiScanner.State.THROTTLED) FINDER_WIFI_INTERVAL_MS else WIFI_INTERVAL_MS
         }
         ble.start()
         tickJob = viewModelScope.launch {
@@ -96,9 +100,12 @@ class SignalsViewModel(app: Application) : AndroidViewModel(app) {
         tick()
     }
 
-    fun setShowAll(all: Boolean) {
-        _showAll.value = all
+    fun setFilter(filter: Filter) {
+        _filter.value = filter
     }
+
+    /** The latest reading of one source (thread-safe; used by the AR view on its render thread). */
+    fun latest(id: String): RssiSample? = store.latest(id)
 
     private fun tick() {
         val now = SystemClock.elapsedRealtime()
@@ -125,7 +132,17 @@ class SignalsViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    fun visible(list: List<SignalSource>, all: Boolean) = if (all) list else list.filter { it.assessment.level != Suspicion.NONE }
+    fun visible(list: List<SignalSource>, filter: Filter): List<SignalSource> = when (filter) {
+        Filter.ALL -> list
+
+        Filter.WIFI -> list.filter { it.kind == SignalKind.WIFI }
+
+        Filter.BLUETOOTH -> list.filter { it.kind == SignalKind.BLE }
+
+        Filter.FLAGGED ->
+            list.filter { it.assessment.level != Suspicion.NONE }
+                .sortedWith(compareByDescending<SignalSource> { it.assessment.level.ordinal }.thenByDescending { it.smoothedRssi })
+    }
 
     override fun onCleared() = stop()
 

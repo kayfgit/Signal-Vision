@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -90,7 +92,8 @@ import app.signalvision.ui.theme.HudTitle
 import app.signalvision.ui.theme.Neon
 import kotlinx.coroutines.delay
 
-private val scanPermissions: Array<String> =
+/** What Android needs before it lists nearby Wi-Fi networks and Bluetooth devices. */
+internal val scanPermissions: Array<String> =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_SCAN)
     } else {
@@ -98,10 +101,10 @@ private val scanPermissions: Array<String> =
     }
 
 @Composable
-fun SignalsScreen(vm: SignalsViewModel, onBack: () -> Unit) {
+fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit) {
     val context = LocalContext.current
     val selectedId by vm.selectedId.collectAsStateWithLifecycle()
-    BackHandler { if (selectedId != null) vm.select(null) else onBack() }
+    BackHandler(enabled = selectedId != null) { vm.select(null) }
 
     var askedOnce by rememberSaveable { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -120,7 +123,7 @@ fun SignalsScreen(vm: SignalsViewModel, onBack: () -> Unit) {
     val sources by vm.sources.collectAsStateWithLifecycle()
     val wifiState by vm.wifiState.collectAsStateWithLifecycle()
     val bleState by vm.bleState.collectAsStateWithLifecycle()
-    val showAll by vm.showAll.collectAsStateWithLifecycle()
+    val filter by vm.filter.collectAsStateWithLifecycle()
     val finder by vm.finder.collectAsStateWithLifecycle()
 
     fun open(action: String) = context.startActivitySafely(Intent(action))
@@ -136,7 +139,7 @@ fun SignalsScreen(vm: SignalsViewModel, onBack: () -> Unit) {
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Header(sources, onBack = { if (selectedId != null) vm.select(null) else onBack() })
+            Header(sources, finderOpen = selectedId != null, onCloseFinder = { vm.select(null) }, onAbout = onAbout)
 
             val banners = banners(wifiState, bleState)
             banners.forEach { b ->
@@ -156,13 +159,12 @@ fun SignalsScreen(vm: SignalsViewModel, onBack: () -> Unit) {
             if (selectedId != null && f != null) {
                 FinderPanel(f)
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("LIKELY CAMERAS", !showAll) { vm.setShowAll(false) }
-                    Chip("EVERYTHING", showAll) { vm.setShowAll(true) }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SignalsViewModel.Filter.entries.forEach { f -> Chip(f.label, filter == f) { vm.setFilter(f) } }
                 }
-                val visible = vm.visible(sources, showAll)
+                val visible = vm.visible(sources, filter)
                 if (visible.isEmpty()) {
-                    EmptyState(scanning = wifiState == WifiScanner.State.SCANNING || bleState == BleScanner.State.SCANNING, showAll)
+                    EmptyState(scanning = wifiState == WifiScanner.State.SCANNING || bleState == BleScanner.State.SCANNING, filter)
                 } else {
                     LazyColumn(
                         Modifier.weight(1f),
@@ -178,27 +180,32 @@ fun SignalsScreen(vm: SignalsViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Header(sources: List<SignalSource>, onBack: () -> Unit) {
+private fun Header(sources: List<SignalSource>, finderOpen: Boolean, onCloseFinder: () -> Unit, onAbout: () -> Unit) {
     val wifi = sources.count { it.kind == SignalKind.WIFI }
     val ble = sources.size - wifi
-    val likely = sources.count { it.assessment.level == Suspicion.LIKELY }
+    val flagged = sources.count { it.assessment.level != Suspicion.NONE }
     Row(
         Modifier
             .fillMaxWidth()
             .background(Neon.Panel, RoundedCornerShape(12.dp))
             .border(1.dp, Neon.Line, RoundedCornerShape(12.dp))
-            .padding(end = 12.dp, top = 4.dp, bottom = 4.dp),
+            .padding(start = if (finderOpen) 0.dp else 12.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Neon.Cyan) }
+        if (finderOpen) {
+            IconButton(onClick = onCloseFinder) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to the list", tint = Neon.Cyan)
+            }
+        }
         Column(Modifier.weight(1f)) {
-            Text("SIGNAL SCAN", style = HudTitle, color = Neon.Cyan)
+            Text(if (finderOpen) "SIGNAL FINDER" else "SIGNAL VISION", style = HudTitle, color = Neon.Cyan)
             Text(
-                "WI-FI $wifi · BLUETOOTH $ble · " + if (likely == 1) "1 LIKELY CAMERA" else "$likely LIKELY CAMERAS",
+                "$wifi WI-FI · $ble BLUETOOTH" + if (flagged > 0) " · $flagged CAMERA-LIKE" else "",
                 style = MaterialTheme.typography.labelSmall,
-                color = if (likely > 0) Neon.Magenta else Neon.TextDim
+                color = Neon.TextDim
             )
         }
+        IconButton(onClick = onAbout) { Icon(Icons.Outlined.Info, "About", tint = Neon.TextDim) }
     }
 }
 
@@ -266,20 +273,25 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun EmptyState(scanning: Boolean, showAll: Boolean) {
+private fun EmptyState(scanning: Boolean, filter: SignalsViewModel.Filter) {
     Column(Modifier.fillMaxWidth().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             when {
                 !scanning -> "Not scanning."
-                showAll -> "Listening for Wi-Fi networks and Bluetooth devices…"
-                else -> "Nothing that looks like a camera so far."
+                filter == SignalsViewModel.Filter.FLAGGED -> "Nothing that looks like a camera so far."
+                else -> "Listening for signals…"
             },
             style = MaterialTheme.typography.titleSmall
         )
         Text(
-            "Phones only see cameras that broadcast their own Wi-Fi network or Bluetooth signal (many do during setup, " +
-                "and cheap ones all the time). A camera connected to someone's router is invisible here, so an empty " +
-                "list doesn't mean there are no cameras. Tap EVERYTHING to see all signals.",
+            if (filter == SignalsViewModel.Filter.FLAGGED) {
+                "Phones only see cameras that broadcast their own Wi-Fi network or Bluetooth signal (many do during setup, " +
+                    "and cheap ones all the time). A camera connected to someone's router is invisible here, so an empty " +
+                    "list doesn't mean there are no cameras."
+            } else {
+                "Wi-Fi networks and Bluetooth devices around you appear here, strongest first. Tap one to track it down " +
+                    "with the finder, or open the AR tab to see its strength in the room."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = Neon.TextDim
         )
@@ -322,7 +334,17 @@ private fun SourceRow(s: SignalSource, onClick: () -> Unit) {
         )
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(displayName(s), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    displayName(s),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (s.connected) Badge("CONNECTED", Neon.Green)
+                if (s.assessment.level != Suspicion.NONE) Badge("CAMERA?", color)
+            }
             val details = listOfNotNull(
                 s.vendor?.name,
                 if (s.privateAddress) "private address" else s.address,
@@ -338,6 +360,16 @@ private fun SourceRow(s: SignalSource, onClick: () -> Unit) {
         Spacer(Modifier.width(6.dp))
         Text("${s.smoothedRssi.toInt()}", style = MaterialTheme.typography.labelSmall, color = Neon.TextDim)
     }
+}
+
+@Composable
+private fun Badge(text: String, color: Color) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+        color = color,
+        modifier = Modifier.border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
+    )
 }
 
 @Composable

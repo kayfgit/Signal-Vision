@@ -31,11 +31,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.CenterFocusWeak
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationSearching
-import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,7 +73,7 @@ import app.signalvision.ui.theme.Neon
 import kotlinx.coroutines.launch
 
 @Composable
-fun MapScreen(vm: MapViewModel, onOpenDetector: () -> Unit, onOpenSignals: () -> Unit) {
+fun MapScreen(vm: MapViewModel, onAbout: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -92,7 +90,6 @@ fun MapScreen(vm: MapViewModel, onOpenDetector: () -> Unit, onOpenSignals: () ->
     var following by remember { mutableStateOf(false) }
     var showLayers by rememberSaveable { mutableStateOf(false) }
     var showNearby by rememberSaveable { mutableStateOf(false) }
-    var showAbout by rememberSaveable { mutableStateOf(false) }
     var hasPermission by remember { mutableStateOf(vm.locationTracker.hasPermission()) }
     var centerOnFirstFix by remember { mutableStateOf(false) }
 
@@ -206,7 +203,7 @@ fun MapScreen(vm: MapViewModel, onOpenDetector: () -> Unit, onOpenSignals: () ->
                 status = status,
                 visibleCount = visibleCount,
                 onRetry = vm::refresh,
-                onAbout = { showAbout = true }
+                onAbout = onAbout
             )
         }
 
@@ -220,10 +217,8 @@ fun MapScreen(vm: MapViewModel, onOpenDetector: () -> Unit, onOpenSignals: () ->
         ) {
             AnimatedVisibility(visible = selected == null) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.End) {
-                    HudFab(onClick = onOpenSignals) { Icon(Icons.Filled.Radar, "Scan Wi-Fi and Bluetooth for cameras") }
-                    HudFab(onClick = onOpenDetector) { Icon(Icons.Filled.CenterFocusWeak, "Scan for IR lights and lenses") }
                     HudFab(onClick = { showLayers = true }) { Icon(Icons.Filled.Layers, "Layers") }
-                    HudFab(onClick = { showNearby = true }) { Icon(Icons.AutoMirrored.Filled.List, "Nearby cameras") }
+                    HudFab(onClick = { showNearby = true }) { Icon(Icons.AutoMirrored.Filled.List, "Nearest mapped cameras") }
                     HudFab(onClick = vm::refresh) { Icon(Icons.Filled.Refresh, "Rescan this area") }
                     FloatingActionButton(
                         onClick = ::onLocate,
@@ -296,7 +291,6 @@ fun MapScreen(vm: MapViewModel, onOpenDetector: () -> Unit, onOpenSignals: () ->
             onDismiss = { showNearby = false }
         )
     }
-    if (showAbout) AboutDialog(onDismiss = { showAbout = false })
 }
 
 @Composable
@@ -312,20 +306,20 @@ private fun Hud(status: ScanStatus, visibleCount: Int, onRetry: () -> Unit, onAb
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text("SIGNAL VISION", style = HudTitle, color = Neon.Cyan)
+            Text("SIGNAL MAP", style = HudTitle, color = Neon.Cyan)
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val (text, color) = when (status) {
-                    ScanStatus.Scanning -> "SCANNING FOR CAMERAS…" to Neon.Yellow
+                    ScanStatus.Scanning -> "LOADING MAPPED CAMERAS…" to Neon.Yellow
 
-                    ScanStatus.ZoomIn -> "ZOOM IN TO SCAN FOR CAMERAS" to Neon.TextDim
+                    ScanStatus.ZoomIn -> "ZOOM IN TO LOAD MAPPED CAMERAS" to Neon.TextDim
 
-                    is ScanStatus.Error -> "SCAN FAILED · TAP TO RETRY" to Neon.Magenta
+                    is ScanStatus.Error -> "CAMERA LAYER FAILED · TAP TO RETRY" to Neon.Magenta
 
                     ScanStatus.Idle -> if (visibleCount == 0) {
-                        "NO CAMERAS MAPPED HERE YET" to Neon.TextDim
+                        "NO MAPPED CAMERAS HERE YET" to Neon.TextDim
                     } else {
-                        "$visibleCount ${if (visibleCount == 1) "CAMERA" else "CAMERAS"} IN VIEW" to Neon.Green
+                        "$visibleCount MAPPED ${if (visibleCount == 1) "CAMERA" else "CAMERAS"} IN VIEW" to Neon.Green
                     }
                 }
                 if (status == ScanStatus.Scanning) {
