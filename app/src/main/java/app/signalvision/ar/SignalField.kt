@@ -3,8 +3,8 @@ package app.signalvision.ar
 import kotlin.math.floor
 
 /**
- * How strong the tracked signal is (for colouring, 0..1) anywhere in the room. With a [fit] it's the
- * model's prediction everywhere; before that, only spots within [IDW_RADIUS_M] of a reading get a colour
+ * How strong the tracked signal is expected to be (dBm) anywhere in the room. With a [fit] it's the
+ * model's prediction everywhere; before that, only spots within [IDW_RADIUS_M] of a reading get a level
  * (a distance-weighted average of nearby readings) and everything else stays [SurfaceCloud.UNKNOWN].
  */
 class SignalField(val fit: SourceFit?, readings: List<Reading>) {
@@ -18,8 +18,8 @@ class SignalField(val fit: SourceFit?, readings: List<Reading>) {
         }
     }
 
-    fun strengthAt(x: Float, y: Float, z: Float): Float {
-        fit?.let { return SourceModel.displayStrength(it.predict(x, y, z)) }
+    fun levelAt(x: Float, y: Float, z: Float): Float {
+        fit?.let { return it.predict(x, y, z) }
         if (grid.isEmpty()) return SurfaceCloud.UNKNOWN
         val cx = floor(x / IDW_RADIUS_M).toLong()
         val cy = floor(y / IDW_RADIUS_M).toLong()
@@ -43,7 +43,7 @@ class SignalField(val fit: SourceFit?, readings: List<Reading>) {
                 }
             }
         }
-        return if (weights == 0f) SurfaceCloud.UNKNOWN else SourceModel.displayStrength(sum / weights)
+        return if (weights == 0f) SurfaceCloud.UNKNOWN else sum / weights
     }
 
     companion object {
