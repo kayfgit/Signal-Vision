@@ -116,6 +116,23 @@ Best done outside, walking around a block, or around your home with your own rou
 | U10 | Signal log card › "It's a camera" | Crosshair at the signal's pin; Next opens the form with a note naming the signal |
 | U11 | Update from 0.6.0 without uninstalling | Old signal log is still there (database upgrade) |
 
+## AR layers checklist
+
+Outside near a mapped camera (or one you added in 0.7.0) works best.
+
+| # | Test | Expected |
+| --- | --- | --- |
+| L1 | AR tab, layers button (top bar) | "SHOW IN AR" sheet with six switches; surfaces, cameras, logged signals and cell on by default |
+| L2 | Turn "Signal on surfaces" off | Dots and legend disappear; turning it back on starts collecting dots again |
+| L3 | Readings on | Orbs where readings were taken (same as the old bubble button) |
+| L4 | Cameras on, stand still a few seconds, then pan around | Status chip goes from "waiting for GPS" to "line up the compass" to "N cameras within 150 m"; diamonds with the camera type and distance appear |
+| L5 | Face a camera you can see | Its diamond is roughly over it. Note how far off (degrees left/right, metres) |
+| L6 | Walk 20 m | Diamonds stay over their cameras (should get steadier, not drift) |
+| L7 | Logged signals on (after recording in 0.6.0 with "show estimated locations" pins) | Magenta dots with the signal's name where the map pin is |
+| L8 | IR lights on, point at a TV remote while pressing a button, hold still | Purple ring "IR LIGHT?" on the remote's LED after a second |
+| L9 | Cell signal on | Chip "CELL · LTE · operator · -95 dBm · good · N nearby"; changes indoors vs by a window |
+| L10 | Airplane mode | Cell chip says no readings; nothing crashes |
+
 ## Tabs and look
 
 - Back from AR, Map or IR/Lens returns to Signals; back on Signals leaves the app (or closes the finder first).
@@ -148,6 +165,11 @@ Best done outside, walking around a block, or around your home with your own rou
 | Dot grid size and max dots; depth samples per frame and depth range; dot size | `ar/SurfaceCloud.kt`, `ui/ar/SurfaceScanner.kt`, `ui/ar/PointCloudRenderer.kt` |
 
 ## Known risks to watch for
+
+- AR camera markers rely on the compass: near cars, steel beams or laptops they can swing tens of degrees. The status
+  chip warns when compass readings disagree by more than 25°. Knob: `GeoAnchor.HEADING_ALPHA` (smoothing).
+- The IR layer runs on ARCore's small camera image (often 640×480), so it sees fewer and only brighter LEDs than the
+  IR/Lens tab.
 
 - **Flashlight lag**: some phones take longer than 0.3 s to switch the torch. Blink mode then sees a glint in "off" frames and rejects it. Fix: raise `SETTLE_MS`.
 - **Auto-exposure pumping** in blink mode: the picture may brighten and darken with the flashlight. Spots that are lit in both phases are filtered out, but heavy pumping can hide faint glints. Fix: try Lens · steady, or lock exposure.

@@ -435,7 +435,9 @@ fun AboutDialog(onDismiss: () -> Unit) {
                         "the list in memory on the phone. Recording (the red button) saves signal readings with " +
                         "your GPS position in a database on this phone only: it's never uploaded or backed up, " +
                         "and you can delete it any time from the signal log on the map. Cameras you add yourself " +
-                        "are also kept on this phone only, unless you export them or add them to OpenStreetMap.",
+                        "are also kept on this phone only, unless you export them or add them to OpenStreetMap. " +
+                        "The AR view's cell layer reads the mobile network strength your phone already measures and " +
+                        "keeps it in memory only.",
                     color = Neon.TextDim
                 )
             }

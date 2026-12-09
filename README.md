@@ -9,7 +9,7 @@
 
 ---
 
-## Features (v0.7.0)
+## Features (v0.8.0)
 
 The app has four tabs.
 
@@ -26,7 +26,13 @@ The app has four tabs.
   where the signal most likely comes from (an arrow at the screen edge when it's out of view). The phone can only
   measure where it is, so wall colours are *predicted* by a radio model fitted to your readings, which also lets it
   point to sources across the room or behind a wall. Works best with your own Wi-Fi network or a Bluetooth device,
-  which update often. A toggle shows where each reading was taken.
+  which update often.
+  - **Layers** (button at the top): switch each on or off. *Signal on surfaces* (the dots above), *Readings* (an orb
+    where each reading was taken), *Mapped cameras* (OSM cameras and yours as coloured diamonds with type and distance,
+    up to 150 m), *Logged signals* (estimated spots from the map's signal log), *IR lights* (the IR/Lens detector run on
+    the AR camera picture) and *Cell signal* (mobile network type, operator, dBm and nearby cells).
+  - Cameras and logged signals are placed with GPS and the compass: they line up better after moving around a bit,
+    and can be several metres or a few degrees off.
 - **Map**: MapLibre with free [OpenFreeMap](https://openfreemap.org) vector tiles (no API key), with a layer of
   cameras mapped on OpenStreetMap (`man_made=surveillance`, `highway=speed_camera`), loaded for the visible area once you
   zoom in. Data from [QLever](https://qlever.dev/osm-planet), with the public Overpass API servers as a backup.
@@ -138,5 +144,5 @@ From [docs/HANDOFF.md](docs/HANDOFF.md):
 3. ~~Wi-Fi + BLE scanner with camera-vendor flagging and a hot/cold finder~~ (v0.3.0)
 4. ~~GPS-tagged logging, heatmap and source-location estimates~~ (v0.6.0)
 5. ~~User-added cameras~~ (v0.7.0)
-6. AR overlay with switchable layers (v0.5.0: one signal at a time as coloured surface dots with a source estimate; readings layer toggle)
+6. ~~AR overlay with switchable layers~~ (v0.8.0: surfaces, readings, cameras, logged signals, IR, cell)
 7. Extras (ultrasound, UWB, SDR)
