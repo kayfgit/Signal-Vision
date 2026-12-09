@@ -20,7 +20,14 @@ data class SourceFit(
     val readings: Int
 ) {
     /** Predicted signal strength (dBm) at [p]. */
-    fun predict(p: Vec3): Float = rssiAt1m - 10f * exponent * log10(max(p.distanceTo(position), SourceModel.MIN_DISTANCE_M))
+    fun predict(p: Vec3): Float = predict(p.x, p.y, p.z)
+
+    fun predict(x: Float, y: Float, z: Float): Float {
+        val dx = x - position.x
+        val dy = y - position.y
+        val dz = z - position.z
+        return rssiAt1m - 10f * exponent * log10(max(sqrt(dx * dx + dy * dy + dz * dz), SourceModel.MIN_DISTANCE_M))
+    }
 }
 
 /** Why there's no estimate yet, in terms of what to do about it. */
