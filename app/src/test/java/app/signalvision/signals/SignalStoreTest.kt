@@ -1,6 +1,7 @@
 package app.signalvision.signals
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,6 +48,17 @@ class SignalStoreTest {
         s.add(wifi("00:11:22:33:44:55", "Home", -50, 1000))
         s.add(wifi("00:11:22:33:44:55", "Home", -50, 1000))
         assertEquals(1, s.history(SignalStore.idOf(SignalKind.WIFI, "00:11:22:33:44:55")).size)
+    }
+
+    @Test fun saysWhetherAReadingCountedAndDescribesOneSource() {
+        val s = SignalStore(vendors)
+        assertTrue(s.add(wifi("44:19:b6:00:00:01", "Garage", -60, 1000)))
+        assertFalse(s.add(wifi("44:19:b6:00:00:01", "Garage", -60, 1000))) // cached re-read
+        assertFalse(s.add(wifi("not a mac", "x", -60, 1000)))
+        val src = s.source(SignalStore.idOf(SignalKind.WIFI, "44:19:B6:00:00:01"))!!
+        assertEquals("Garage", src.name)
+        assertEquals("Hikvision", src.vendor?.name)
+        assertNull(s.source("WIFI:00:00:00:00:00:00"))
     }
 
     @Test fun forgetsSourcesThatGoQuiet() {

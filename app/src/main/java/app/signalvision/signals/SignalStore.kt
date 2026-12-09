@@ -70,13 +70,14 @@ class SignalStore(private val vendors: VendorDb) {
         connectedAddress = address?.let(Mac::normalize)
     }
 
+    /** Adds a sighting; returns false if it didn't count (bad address, or an old cached Wi-Fi result). */
     @Synchronized
-    fun add(o: Observation) {
-        val address = Mac.normalize(o.address) ?: return
+    fun add(o: Observation): Boolean {
+        val address = Mac.normalize(o.address) ?: return false
         val id = idOf(o.kind, address)
         val e = entries.getOrPut(id) { Entry(o.kind, address, o.timeMs) }
         // Wi-Fi results are cached by the system and re-read; only newer ones count.
-        if (o.timeMs <= e.lastSeenMs) return
+        if (o.timeMs <= e.lastSeenMs) return false
         e.lastSeenMs = o.timeMs
         e.rssi = o.rssi
         val alpha = if (o.kind == SignalKind.WIFI) WIFI_SMOOTHING else BLE_SMOOTHING
@@ -97,33 +98,39 @@ class SignalStore(private val vendors: VendorDb) {
             e.vendor = vendor
             e.assessment = CameraHeuristics.assess(name, vendor)
         }
+        return true
     }
 
-    fun addAll(observations: Iterable<Observation>) = observations.forEach(::add)
+    /** Adds sightings; returns the ones that counted. */
+    fun addAll(observations: Iterable<Observation>): List<Observation> = observations.filter(::add)
 
     /** Current sources, strongest signal first. Drops ones not seen for a while. */
     @Synchronized
     fun snapshot(nowMs: Long): List<SignalSource> {
         entries.values.removeAll { nowMs - it.lastSeenMs > staleAfter(it.kind) }
-        return entries.map { (id, e) ->
-            SignalSource(
-                id = id,
-                kind = e.kind,
-                address = e.address,
-                name = e.name,
-                vendor = e.vendor,
-                assessment = e.assessment,
-                rssi = e.rssi,
-                smoothedRssi = e.smoothed,
-                firstSeenMs = e.firstSeenMs,
-                lastSeenMs = e.lastSeenMs,
-                frequencyMhz = e.frequencyMhz,
-                txPower = e.txPower,
-                privateAddress = e.privateAddress,
-                connected = e.kind == SignalKind.WIFI && e.address == connectedAddress
-            )
-        }.sortedByDescending { it.smoothedRssi }
+        return entries.map { (id, e) -> toSource(id, e) }.sortedByDescending { it.smoothedRssi }
     }
+
+    /** One source by id, or null if it isn't known (or was dropped). */
+    @Synchronized
+    fun source(id: String): SignalSource? = entries[id]?.let { toSource(id, it) }
+
+    private fun toSource(id: String, e: Entry) = SignalSource(
+        id = id,
+        kind = e.kind,
+        address = e.address,
+        name = e.name,
+        vendor = e.vendor,
+        assessment = e.assessment,
+        rssi = e.rssi,
+        smoothedRssi = e.smoothed,
+        firstSeenMs = e.firstSeenMs,
+        lastSeenMs = e.lastSeenMs,
+        frequencyMhz = e.frequencyMhz,
+        txPower = e.txPower,
+        privateAddress = e.privateAddress,
+        connected = e.kind == SignalKind.WIFI && e.address == connectedAddress
+    )
 
     /** The latest reading of one source, or null. */
     @Synchronized
