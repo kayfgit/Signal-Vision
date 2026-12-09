@@ -100,6 +100,22 @@ Best done outside, walking around a block, or around your home with your own rou
 | R11 | Signals tab header | Red record button there starts/stops the same recording |
 | R12 | Record with the Signals tab open, finder on a Wi-Fi network | Finder still works (scanners are shared) |
 
+## Your cameras checklist
+
+| # | Test | Expected |
+| --- | --- | --- |
+| U1 | Map tab, tap the + (pin) button | Map zooms to you; a magenta crosshair and an "ADD A CAMERA" panel appear; other buttons hide |
+| U2 | Move the map, tap Next | The NEW CAMERA form opens |
+| U3 | Pick a type, turn on Facing, stand under a real camera and tap "Use phone compass" | Degrees and compass name match where the back of the phone points (check against a compass app; within ~10°) |
+| U4 | Save | "Saved on this phone" message; a pin with a white ring (and a cone if a direction was set); its card opens with "Added by you" |
+| U5 | Edit in the card, change the type, save | Colour and card update |
+| U6 | Move in the card, drag the map, "Put it here" | Pin moves; details kept |
+| U7 | "Add to OpenStreetMap" | Browser opens the OSM editor zoomed in on that spot (needs an OSM account to save there) |
+| U8 | Delete → Delete it | Pin disappears |
+| U9 | Layers › Your cameras › Export as GeoJSON | Share sheet with `my-cameras.geojson`; save it and open it in e.g. geojson.io: points in the right places |
+| U10 | Signal log card › "It's a camera" | Crosshair at the signal's pin; Next opens the form with a note naming the signal |
+| U11 | Update from 0.6.0 without uninstalling | Old signal log is still there (database upgrade) |
+
 ## Tabs and look
 
 - Back from AR, Map or IR/Lens returns to Signals; back on Signals leaves the app (or closes the finder first).

@@ -9,7 +9,7 @@
 
 ---
 
-## Features (v0.6.0)
+## Features (v0.7.0)
 
 The app has four tabs.
 
@@ -38,6 +38,10 @@ The app has four tabs.
     coloured spots (pale weak → yellow strong) and where it probably is: a pin with a "probably within" circle, or a
     dashed rough area with a tip on how to walk to pin it down. A switch shows estimated pins for all signals.
     Delete one signal or the whole log at any time.
+  - **Your cameras** (+ button): mark a camera you've spotted. Put the crosshair on it, then pick its type, which way it
+    faces (slider, or point the phone and use its compass), what it watches, and an optional operator and note. Shown
+    with a white ring; tap it to edit, move or delete it, or open the OpenStreetMap editor at that spot to share it.
+    A signal in the log can be marked as a camera too. Kept on the phone; Layers › Your cameras exports them as GeoJSON.
 - **IR / Lens**: the camera looks for infrared light and lens reflections.
   - *IR LEDs*: steady purple-white dots from night-vision illuminators. Self-test with a TV remote.
   - *Lens · blink*: blinks the flashlight and keeps only reflections that blink with it.
@@ -133,6 +137,6 @@ From [docs/HANDOFF.md](docs/HANDOFF.md):
 2. ~~IR LED / lens-glint detector using the live camera~~ (v0.2.0)
 3. ~~Wi-Fi + BLE scanner with camera-vendor flagging and a hot/cold finder~~ (v0.3.0)
 4. ~~GPS-tagged logging, heatmap and source-location estimates~~ (v0.6.0)
-5. User-added cameras
+5. ~~User-added cameras~~ (v0.7.0)
 6. AR overlay with switchable layers (v0.5.0: one signal at a time as coloured surface dots with a source estimate; readings layer toggle)
 7. Extras (ultrasound, UWB, SDR)
