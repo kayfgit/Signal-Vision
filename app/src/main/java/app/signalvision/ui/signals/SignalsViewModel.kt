@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 /** Wi-Fi + Bluetooth scanning and the hot/cold finder. Results live in memory only. */
 class SignalsViewModel(app: Application) : AndroidViewModel(app) {
 
-    enum class Filter(val label: String) { ALL("ALL"), WIFI("WI-FI"), BLUETOOTH("BLUETOOTH"), FLAGGED("CAMERA-LIKE") }
+    enum class Filter(val label: String) { ALL("All"), WIFI("Wi-Fi"), BLUETOOTH("Bluetooth"), FLAGGED("Cameras") }
 
     /** What the finder shows for the selected source. */
     data class FinderState(

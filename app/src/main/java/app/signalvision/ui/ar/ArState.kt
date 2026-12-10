@@ -19,12 +19,12 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** What the AR view can show; each can be switched on and off. */
 enum class ArLayer(val label: String, val detail: String) {
-    SURFACES("Signal on surfaces", "Surfaces near the strongest signal light up, marking where it comes from"),
+    SURFACES("Signal glow", "Surfaces near the strongest signal light up"),
     READINGS("Readings", "An orb where each reading was taken"),
-    CAMERAS("Mapped cameras", "OpenStreetMap cameras and yours, up to 150 m away (placed by GPS and compass)"),
-    LOGGED("Logged signals", "Where recorded signals probably are (from the map's signal log)"),
-    IR("IR lights", "Night-vision LEDs the camera can see. Hold still for a moment"),
-    CELL("Cell signal", "Mobile network strength, serving cell and neighbours");
+    CAMERAS("Mapped cameras", "Cameras up to 150 m away, placed by GPS and compass"),
+    LOGGED("Logged signals", "Where recorded signals probably are"),
+    IR("IR lights", "Night-vision LEDs the camera can see"),
+    CELL("Cell signal", "Mobile network strength");
 
     companion object {
         val DEFAULT = setOf(SURFACES, CAMERAS, LOGGED, CELL)
@@ -272,19 +272,17 @@ class ArState(private val latest: (String) -> RssiSample?) : SurfaceColours {
 
     private fun geoStatus(layers: Set<ArLayer>): String? {
         if (ArLayer.CAMERAS !in layers && ArLayer.LOGGED !in layers) return null
-        if (geo.fixCount == 0) return "Waiting for an accurate GPS fix to place cameras and signals…"
-        val spread = geo.headingSpreadDeg ?: return "Point the phone around slowly to line up the compass…"
+        if (geo.fixCount == 0) return "Waiting for GPS…"
+        val spread = geo.headingSpreadDeg ?: return "Calibrating compass…"
         val parts = buildList {
-            if (ArLayer.CAMERAS in layers) add("${inRange[ArLayer.CAMERAS] ?: 0} cameras")
-            if (ArLayer.LOGGED in layers) add("${inRange[ArLayer.LOGGED] ?: 0} signals")
+            if (ArLayer.CAMERAS in layers) add(plural(inRange[ArLayer.CAMERAS] ?: 0, "camera"))
+            if (ArLayer.LOGGED in layers) add(plural(inRange[ArLayer.LOGGED] ?: 0, "signal"))
         }
-        val base = parts.joinToString(" · ") + " within ${GEO_RANGE_M.toInt()} m"
-        return if (spread > UNSTEADY_COMPASS_DEG) {
-            "$base. Compass unsteady (±${spread.toInt()}°): move away from metal or wave the phone in a figure 8."
-        } else {
-            "$base · placed by GPS, so off by a few metres"
-        }
+        val base = parts.joinToString(" · ")
+        return if (spread > UNSTEADY_COMPASS_DEG) "$base · compass unsteady, wave in a figure 8" else "$base nearby"
     }
+
+    private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
     private fun startFit() {
         val readings = trail.orbs().map { Reading(it.measuredAt, it.rssi) }

@@ -163,9 +163,9 @@ internal class PointCloudRenderer(private val cloud: SurfaceCloud) {
                 }
                 gl_Position = u_ViewProj * vec4(a_Position, 1.0);
                 vec3 pale = vec3(0.80, 0.88, 0.95);
-                vec3 cyan = vec3(0.0, 0.94, 1.0);
-                vec3 green = vec3(0.02, 1.0, 0.63);
-                vec3 yellow = vec3(0.99, 0.93, 0.04);
+                vec3 cyan = vec3(0.39, 0.82, 1.0);
+                vec3 green = vec3(0.19, 0.82, 0.35);
+                vec3 yellow = vec3(1.0, 0.84, 0.04);
                 vec3 c;
                 if (g <= 0.0) c = pale;
                 else if (g < 0.5) c = mix(cyan, green, g * 2.0);

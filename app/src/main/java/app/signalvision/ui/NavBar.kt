@@ -2,79 +2,86 @@ package app.signalvision.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CenterFocusWeak
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.Sensors
-import androidx.compose.material.icons.filled.ViewInAr
+import androidx.compose.material.icons.outlined.CenterFocusWeak
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import app.signalvision.ui.theme.Neon
+import app.signalvision.ui.common.Dot
+import app.signalvision.ui.theme.Blackout
 
 /** The app's sections. Signals is home: the app is about signals, cameras are one kind of signal source. */
 enum class Tab(val label: String, val icon: ImageVector) {
-    SIGNALS("SIGNALS", Icons.Filled.Sensors),
-    AR("AR VIEW", Icons.Filled.ViewInAr),
-    MAP("MAP", Icons.Filled.Map),
-    OPTICAL("IR / LENS", Icons.Filled.CenterFocusWeak),
-    EXTRAS("EXTRAS", Icons.Filled.GraphicEq)
+    SIGNALS("Signals", Icons.Outlined.Sensors),
+    AR("AR view", Icons.Outlined.ViewInAr),
+    MAP("Map", Icons.Outlined.Map),
+    OPTICAL("IR / Lens", Icons.Outlined.CenterFocusWeak),
+    EXTRAS("Extras", Icons.Outlined.GraphicEq)
 }
 
+/** Icons only, on black; the selected one is white with a dot under it. */
 @Composable
 fun NavBar(current: Tab, onSelect: (Tab) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Neon.PanelSolid)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Neon.Line))
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            Tab.entries.forEach { tab ->
-                val selected = tab == current
-                Column(
-                    Modifier
-                        .clickable(role = Role.Tab) { onSelect(tab) }
-                        .padding(horizontal = 10.dp, vertical = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        Modifier
-                            .width(48.dp)
-                            .height(28.dp)
-                            .background(if (selected) Neon.Cyan.copy(alpha = 0.16f) else Neon.PanelSolid, RoundedCornerShape(14.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(tab.icon, null, tint = if (selected) Neon.Cyan else Neon.TextDim, modifier = Modifier.size(22.dp))
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Blackout.Black)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(top = 6.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly
+    ) {
+        Tab.entries.forEach { tab ->
+            val selected = tab == current
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = ripple(bounded = false, radius = 28.dp),
+                        role = Role.Tab
+                    ) { onSelect(tab) }
+                    .semantics {
+                        contentDescription = tab.label
+                        this.selected = selected
                     }
-                    Text(
-                        tab.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (selected) Neon.Cyan else Neon.TextDim
-                    )
-                }
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    tab.icon,
+                    null,
+                    tint = if (selected) Blackout.Text else Blackout.TextDim.copy(alpha = 0.75f),
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.size(4.dp)) { if (selected) Dot(Blackout.Text, 4.dp) else Dot(Color.Transparent, 4.dp) }
             }
         }
     }

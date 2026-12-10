@@ -11,7 +11,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,23 +26,14 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.AddLocationAlt
-import androidx.compose.material.icons.filled.GpsFixed
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.LocationSearching
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Timeline
-import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.outlined.AddLocationAlt
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.NearMe
+import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -58,10 +48,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -70,6 +58,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.signalvision.data.CameraDraft
 import app.signalvision.data.UserCameras
+import app.signalvision.ui.common.Dot
+import app.signalvision.ui.common.RoundButton
+import app.signalvision.ui.common.glass
 import app.signalvision.ui.log.EstimatedSource
 import app.signalvision.ui.log.RecordFab
 import app.signalvision.ui.log.RecordingBanner
@@ -80,12 +71,11 @@ import app.signalvision.ui.log.logLabel
 import app.signalvision.ui.log.rememberRecordToggle
 import app.signalvision.ui.map.CameraMapController
 import app.signalvision.ui.map.MapLibreView
-import app.signalvision.ui.theme.HudTitle
-import app.signalvision.ui.theme.Neon
+import app.signalvision.ui.theme.Blackout
 import kotlinx.coroutines.launch
 
 @Composable
-fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) {
+fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -135,7 +125,7 @@ fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) 
             vm.locationTracker.start()
             centerOnFirstFix = true
         } else {
-            scope.launch { snackbar.showSnackbar("Location is off. You can still pan the map to explore.") }
+            scope.launch { snackbar.showSnackbar("No location access") }
         }
     }
     val locationPermissions = arrayOf(
@@ -194,20 +184,20 @@ fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) 
             !hasPermission -> permissionLauncher.launch(locationPermissions)
 
             !vm.locationTracker.isLocationEnabled() -> {
-                scope.launch { snackbar.showSnackbar("Turn on location services to find your position.") }
+                scope.launch { snackbar.showSnackbar("Location is off") }
                 context.startActivitySafely(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
             }
 
             location == null -> {
                 centerOnFirstFix = true
-                scope.launch { snackbar.showSnackbar("Waiting for a location fix…") }
+                scope.launch { snackbar.showSnackbar("Finding you…") }
             }
 
             else -> controller?.followUser()
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Neon.Ink)) {
+    Box(Modifier.fillMaxSize().background(Blackout.Black)) {
         MapLibreView(
             modifier = Modifier.fillMaxSize(),
             onReady = { mapView, map ->
@@ -251,13 +241,14 @@ fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) 
             Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Hud(
                 status = status,
                 visibleCount = visibleCount,
                 onRetry = vm::refresh,
-                onAbout = onAbout
+                onNearby = { showNearby = true }
             )
             RecordingBanner(recording, Modifier.padding(top = 8.dp))
         }
@@ -271,25 +262,22 @@ fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) 
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             AnimatedVisibility(visible = selected == null && logSelected == null && placing == null) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.End) {
-                    HudFab(onClick = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
+                    RoundButton(Icons.Outlined.Layers, "Layers", { showLayers = true })
+                    RoundButton(Icons.Outlined.Timeline, "Signal log", { showLog = true })
+                    RoundButton(Icons.Outlined.AddLocationAlt, "Add a camera you spotted", {
                         val here = location
                         startPlacing(CameraEdit(null, 0.0, 0.0, CameraDraft()), here?.latitude, here?.longitude)
-                    }) { Icon(Icons.Filled.AddLocationAlt, "Add a camera you spotted") }
+                    })
                     RecordFab(recording, toggleRecording)
-                    HudFab(onClick = { showLog = true }) { Icon(Icons.Filled.Timeline, "Signal log") }
-                    HudFab(onClick = { showLayers = true }) { Icon(Icons.Filled.Layers, "Layers") }
-                    HudFab(onClick = { showNearby = true }) { Icon(Icons.AutoMirrored.Filled.List, "Nearest mapped cameras") }
-                    HudFab(onClick = vm::refresh) { Icon(Icons.Filled.Refresh, "Rescan this area") }
-                    FloatingActionButton(
-                        onClick = ::onLocate,
-                        containerColor = if (following) Neon.Cyan else Neon.PanelSolid,
-                        contentColor = if (following) Neon.Ink else Neon.Cyan,
-                        shape = CircleShape,
-                        modifier = Modifier.border(1.dp, Neon.Cyan.copy(alpha = 0.6f), CircleShape)
-                    ) {
-                        Icon(if (following) Icons.Filled.GpsFixed else Icons.Filled.LocationSearching, "My location")
-                    }
+                    Spacer(Modifier.height(4.dp))
+                    RoundButton(
+                        if (following) Icons.Filled.Navigation else Icons.Outlined.NearMe,
+                        "My location",
+                        ::onLocate,
+                        active = following,
+                        size = 54.dp
+                    )
                 }
             }
         }
@@ -393,6 +381,10 @@ fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) 
             onToggleKind = vm::toggleKind,
             onCones = vm::setShowCones,
             onStyle = vm::setStyle,
+            onReload = {
+                vm.refresh()
+                showLayers = false
+            },
             onClearCache = {
                 vm.clearCache()
                 showLayers = false
@@ -408,7 +400,7 @@ fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) 
             onSave = { draft ->
                 editing = null
                 vm.saveUserCamera(edit.id, edit.lat, edit.lon, draft)
-                scope.launch { snackbar.showSnackbar("Saved on this phone. Tap it to edit or share with OpenStreetMap.") }
+                scope.launch { snackbar.showSnackbar("Saved on this phone") }
             },
             onDismiss = { editing = null }
         )
@@ -445,77 +437,37 @@ fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel, onAbout: () -> Unit) 
     }
 }
 
+/** A small pill at the top: how the camera layer is doing. Tap for the nearest list, or to retry. */
 @Composable
-private fun Hud(status: ScanStatus, visibleCount: Int, onRetry: () -> Unit, onAbout: () -> Unit) {
+internal fun Hud(status: ScanStatus, visibleCount: Int, onRetry: () -> Unit, onNearby: () -> Unit) {
+    val (text, color) = when (status) {
+        ScanStatus.Scanning -> "Loading cameras" to Blackout.TextDim
+
+        ScanStatus.ZoomIn -> "Zoom in to see cameras" to Blackout.TextDim
+
+        is ScanStatus.Error -> "Couldn't load · Retry" to Blackout.Red
+
+        ScanStatus.Idle -> when (visibleCount) {
+            0 -> "No mapped cameras here" to Blackout.TextDim
+            1 -> "1 camera" to Blackout.Text
+            else -> "$visibleCount cameras" to Blackout.Text
+        }
+    }
     Row(
         Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Neon.Panel)
-            .border(1.dp, Neon.Line, RoundedCornerShape(14.dp))
-            .clickable(enabled = status is ScanStatus.Error, onClick = onRetry)
-            .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            .glass()
+            .clickable(onClick = if (status is ScanStatus.Error) onRetry else onNearby)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f)) {
-            Text("SIGNAL MAP", style = HudTitle, color = Neon.Cyan)
-            Spacer(Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val (text, color) = when (status) {
-                    ScanStatus.Scanning -> "LOADING MAPPED CAMERAS…" to Neon.Yellow
-
-                    ScanStatus.ZoomIn -> "ZOOM IN TO LOAD MAPPED CAMERAS" to Neon.TextDim
-
-                    is ScanStatus.Error -> "CAMERA LAYER FAILED · TAP TO RETRY" to Neon.Magenta
-
-                    ScanStatus.Idle -> if (visibleCount == 0) {
-                        "NO MAPPED CAMERAS HERE YET" to Neon.TextDim
-                    } else {
-                        "$visibleCount MAPPED ${if (visibleCount == 1) "CAMERA" else "CAMERAS"} IN VIEW" to Neon.Green
-                    }
-                }
-                if (status == ScanStatus.Scanning) {
-                    CircularProgressIndicator(Modifier.size(10.dp), color = Neon.Yellow, strokeWidth = 1.5.dp)
-                    Spacer(Modifier.width(6.dp))
-                } else {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(color))
-                    Spacer(Modifier.width(7.dp))
-                }
-                Text(text, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
-            }
-            if (status is ScanStatus.Error) {
-                Text(
-                    status.message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Neon.TextDim,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (status == ScanStatus.Idle && visibleCount == 0) {
-                Text(
-                    "OpenStreetMap volunteers haven't mapped cameras in this area. That doesn't mean there are none.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Neon.TextDim,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+        if (status == ScanStatus.Scanning) {
+            CircularProgressIndicator(Modifier.size(10.dp), color = Blackout.Text, strokeWidth = 1.5.dp)
+        } else {
+            Dot(if (status is ScanStatus.Idle && visibleCount > 0) Blackout.Green else color, 7.dp)
         }
-        IconButton(onClick = onAbout) { Icon(Icons.Outlined.Info, "About", tint = Neon.TextDim) }
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
     }
-}
-
-@Composable
-private fun HudFab(onClick: () -> Unit, content: @Composable () -> Unit) {
-    SmallFloatingActionButton(
-        onClick = onClick,
-        containerColor = Neon.PanelSolid,
-        contentColor = Neon.Cyan,
-        shape = CircleShape,
-        modifier = Modifier.border(1.dp, Neon.Line, CircleShape),
-        content = content
-    )
 }
 
 internal fun Context.startActivitySafely(intent: Intent) {

@@ -7,7 +7,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,27 +22,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,30 +45,36 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.signalvision.ar.FitProblem
 import app.signalvision.log.Recording
 import app.signalvision.log.SourceSummary
-import app.signalvision.signals.Finder
-import app.signalvision.ui.ar.dotColor
-import app.signalvision.ui.theme.HudTitle
-import app.signalvision.ui.theme.Neon
+import app.signalvision.ui.MapCard
+import app.signalvision.ui.MapCardTitle
+import app.signalvision.ui.common.Dot
+import app.signalvision.ui.common.PrimaryButton
+import app.signalvision.ui.common.QuietButton
+import app.signalvision.ui.common.Sheet
+import app.signalvision.ui.common.SwitchRow
+import app.signalvision.ui.common.glass
+import app.signalvision.ui.theme.Blackout
+import app.signalvision.ui.theme.Numeric
 import kotlinx.coroutines.delay
 
-private val RecRed = Color(0xFFFF3B3B)
+private val RecRed = Blackout.Red
 
 /** "Hidden network" / "Unnamed device" when a signal has no name. */
 internal fun logLabel(s: SourceSummary) = s.name ?: if (s.kind == "WIFI") "Hidden network" else "Unnamed device"
 
 /** What to do so a signal can be located, in plain words. */
 internal fun problemHint(p: FitProblem?): String = when (p) {
-    FitProblem.TOO_FEW_READINGS -> "Only a few readings so far. Keep recording while you walk around it."
-    FitProblem.AREA_TOO_SMALL -> "Walk further around it, at least 15 m, to locate it."
-    FitProblem.WALK_SIDEWAYS -> "You only walked past it in a line. Walk by it from another side too."
-    FitProblem.SIGNAL_TOO_FLAT -> "The signal barely changed along your walk. Get closer, or walk further."
+    FitProblem.TOO_FEW_READINGS -> "Keep walking around it"
+    FitProblem.AREA_TOO_SMALL -> "Walk at least 15 m around it"
+    FitProblem.WALK_SIDEWAYS -> "Pass it from another side too"
+    FitProblem.SIGNAL_TOO_FLAT -> "Get closer, or walk further"
     null -> ""
 }
 
@@ -112,71 +107,68 @@ fun rememberRecordToggle(): () -> Unit {
 
 private fun has(context: Context, p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
 
-/** Round red record button for the map. */
+/** Round record button for the map: a red dot on glass, filled red while recording. */
 @Composable
 fun RecordFab(state: Recording.State, onToggle: () -> Unit) {
-    FloatingActionButton(
-        onClick = onToggle,
-        containerColor = if (state.active) RecRed else Neon.PanelSolid,
-        contentColor = if (state.active) Color.White else RecRed,
-        shape = CircleShape,
-        modifier = Modifier.border(1.dp, RecRed.copy(alpha = 0.7f), CircleShape)
+    Box(
+        Modifier
+            .size(46.dp)
+            .then(if (state.active) Modifier.clip(CircleShape).background(RecRed) else Modifier.glass(CircleShape))
+            .clickable(role = Role.Button, onClick = onToggle),
+        contentAlignment = Alignment.Center
     ) {
         Icon(
             if (state.active) Icons.Filled.Stop else Icons.Filled.FiberManualRecord,
-            if (state.active) "Stop recording" else "Record signals with your location"
+            if (state.active) "Stop recording" else "Record signals with your location",
+            tint = if (state.active) Color.White else RecRed,
+            modifier = Modifier.size(if (state.active) 20.dp else 18.dp)
         )
     }
 }
 
-/** Small "● REC" icon button for headers. */
+/** Small record icon button for headers. */
 @Composable
 fun RecordIconButton(state: Recording.State, onToggle: () -> Unit) {
     IconButton(onClick = onToggle) {
         Icon(
             if (state.active) Icons.Filled.Stop else Icons.Filled.FiberManualRecord,
             if (state.active) "Stop recording" else "Record signals with your location",
-            tint = RecRed
+            tint = RecRed,
+            modifier = Modifier.size(if (state.active) 22.dp else 16.dp)
         )
     }
 }
 
-/** "● REC 04:12 · 1,234 READINGS · 56 SIGNALS", shown while recording. */
+/** "● 04:12 · 56 signals", shown while recording. */
 @Composable
-fun RecordingBanner(state: Recording.State, modifier: Modifier = Modifier) {
+fun RecordingBanner(state: Recording.State, modifier: Modifier = Modifier, clock: () -> Long = System::currentTimeMillis) {
     if (!state.active) return
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableLongStateOf(clock()) }
     LaunchedEffect(state.active) {
         while (true) {
-            now = System.currentTimeMillis()
+            now = clock()
             delay(1_000)
         }
     }
     val secs = ((now - state.startedAtMs) / 1000).coerceAtLeast(0)
     val time = "%02d:%02d".format(secs / 60, secs % 60)
+    val ready = state.gpsReady || state.samples > 0
     Row(
-        modifier
-            .background(Neon.Panel, RoundedCornerShape(50))
-            .border(1.dp, RecRed.copy(alpha = 0.6f), RoundedCornerShape(50))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier.glass().padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(RecRed))
+        Dot(RecRed, 7.dp)
         Spacer(Modifier.width(8.dp))
+        Text(time, style = MaterialTheme.typography.labelLarge.merge(Numeric))
         Text(
-            if (state.gpsReady || state.samples > 0) {
-                "REC $time · %,d READINGS · %,d SIGNALS".format(state.samples, state.signals)
-            } else {
-                "REC $time · WAITING FOR GPS"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = if (state.gpsReady || state.samples > 0) Neon.Yellow else Neon.TextDim
+            if (ready) "  ·  %,d signals".format(state.signals) else "  ·  waiting for GPS",
+            style = MaterialTheme.typography.labelLarge.merge(Numeric),
+            color = Blackout.TextDim
         )
     }
 }
 
 /** Every logged signal, with the "estimated sources" layer switch and a delete-everything button. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SignalLogSheet(
     summaries: List<SourceSummary>,
@@ -188,60 +180,48 @@ fun SignalLogSheet(
     onDismiss: () -> Unit
 ) {
     var confirm by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Neon.PanelSolid) {
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Text("SIGNAL LOG", style = HudTitle, color = Neon.Cyan)
+    Sheet(onDismiss) {
+        Column(Modifier.padding(horizontal = 24.dp)) {
+            Text("Signal log", style = MaterialTheme.typography.titleLarge)
             Text(
-                "%,d readings of %,d signals, saved on this phone only.".format(totalSamples, summaries.size),
-                style = MaterialTheme.typography.bodySmall,
-                color = Neon.TextDim
+                "%,d signals · %,d readings".format(summaries.size, totalSamples),
+                style = MaterialTheme.typography.bodySmall.merge(Numeric),
+                color = Blackout.TextDim
             )
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Show estimated locations", style = MaterialTheme.typography.bodyMedium)
-                    Text("A pin for every signal with enough readings", style = MaterialTheme.typography.bodySmall, color = Neon.TextDim)
-                }
-                Switch(
-                    checked = showAll,
-                    onCheckedChange = onShowAll,
-                    colors = SwitchDefaults.colors(checkedTrackColor = Neon.Magenta, checkedThumbColor = Color.White)
-                )
+            if (summaries.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                SwitchRow("Show all on map", showAll, onShowAll)
             }
         }
-        Spacer(Modifier.height(8.dp))
         if (summaries.isEmpty()) {
-            Text(
-                "Nothing recorded yet. Tap the red record button and walk around: Signal Vision logs the Wi-Fi " +
-                    "networks and Bluetooth devices it hears, with your GPS position, so it can map them.",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(16.dp)
-            )
+            Column(
+                Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("Nothing recorded yet", style = MaterialTheme.typography.bodyMedium, color = Blackout.TextDim)
+                Text("Tap record and walk around", style = MaterialTheme.typography.bodySmall, color = Blackout.TextFaint)
+            }
         } else {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                 items(summaries, key = { it.id }) { s -> LogRow(s) { onPick(s) } }
             }
-            TextButton(onClick = { confirm = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                Icon(Icons.Filled.DeleteOutline, null, tint = Neon.Magenta)
-                Spacer(Modifier.width(6.dp))
-                Text("Delete the whole log", color = Neon.Magenta)
-            }
+            QuietButton("Delete all", { confirm = true }, Modifier.padding(start = 12.dp, top = 4.dp), color = Blackout.Red)
         }
-        Spacer(Modifier.height(24.dp))
     }
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            containerColor = Neon.PanelSolid,
-            title = { Text("Delete the signal log?") },
-            text = { Text("All recorded readings and locations will be erased from this phone. This can't be undone.") },
+            containerColor = Blackout.Surface,
+            title = { Text("Delete the log?") },
+            text = { Text("All readings are erased from this phone.", color = Blackout.TextDim) },
             confirmButton = {
-                TextButton(onClick = {
+                QuietButton("Delete", {
                     confirm = false
                     onDeleteAll()
-                }) { Text("Delete", color = Neon.Magenta) }
+                }, color = Blackout.Red)
             },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
+            dismissButton = { QuietButton("Cancel", { confirm = false }) }
         )
     }
 }
@@ -252,37 +232,26 @@ private fun LogRow(s: SourceSummary, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             if (s.kind == "WIFI") Icons.Filled.Wifi else Icons.Filled.Bluetooth,
             null,
-            tint = dotColor(Finder.strength(s.maxRssi.toFloat())),
+            tint = if (s.suspicion > 0) Blackout.Red else Blackout.TextDim,
             modifier = Modifier.size(20.dp)
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    logLabel(s),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (s.suspicion > 0) {
-                    Spacer(Modifier.width(6.dp))
-                    Text("CAMERA?", style = MaterialTheme.typography.labelSmall, color = Neon.Magenta)
-                }
-            }
+            Text(logLabel(s), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                listOfNotNull(s.vendor, "%,d readings".format(s.samples)).joinToString(" · "),
-                style = MaterialTheme.typography.labelSmall,
-                color = Neon.TextDim
+                if (s.suspicion > 0) "Camera-like" else s.vendor ?: "%,d readings".format(s.samples),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (s.suspicion > 0) Blackout.Red else Blackout.TextDim,
+                maxLines = 1
             )
         }
-        Text("${s.maxRssi} dBm", style = MaterialTheme.typography.labelSmall, color = Neon.TextDim)
+        Text("${s.maxRssi}", style = MaterialTheme.typography.bodySmall.merge(Numeric), color = Blackout.TextDim)
     }
 }
 
@@ -298,84 +267,37 @@ fun SignalLogCard(
 ) {
     val s = item.summary
     val e = item.estimate
-    val accent = if (s.suspicion > 0) Neon.Magenta else Neon.Cyan
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(10.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Neon.Panel)
-            .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
-            .padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 14.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                listOfNotNull(
-                    if (s.kind ==
-                        "WIFI"
-                    ) {
-                        "WI-FI"
-                    } else {
-                        "BLUETOOTH"
-                    },
-                    s.vendor?.uppercase(),
-                    if (s.suspicion > 0) "CAMERA?" else null
-                )
-                    .joinToString(" · "),
-                style = MaterialTheme.typography.labelMedium,
-                color = accent,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close", tint = Neon.TextDim) }
-        }
-        Text(
-            logLabel(s),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(end = 12.dp)
+    MapCard(modifier) {
+        MapCardTitle(
+            kicker = listOfNotNull(if (s.kind == "WIFI") "Wi-Fi" else "Bluetooth", s.vendor, if (s.suspicion > 0) "camera-like" else null)
+                .joinToString(" · "),
+            title = logLabel(s),
+            onClose = onClose,
+            kickerColor = if (s.suspicion > 0) Blackout.Red else Blackout.TextDim
         )
-        Spacer(Modifier.height(8.dp))
-        Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Spacer(Modifier.height(12.dp))
+        Text(
             if (e.lat != null) {
-                Text(
-                    "Probably within about ${e.uncertaintyM?.let { maxOf(it, 5f).toInt() } ?: "?"} m of the pin " +
-                        "(readings fit within ${"%.0f".format(e.fitErrorDb ?: 0f)} dB).",
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                "Within ~${e.uncertaintyM?.let { maxOf(it, 5f).toInt() } ?: "?"} m of the pin"
             } else {
-                Text("Rough area only (dashed circle). ${problemHint(e.problem)}", style = MaterialTheme.typography.bodyMedium)
-            }
-            Text(
-                "%,d readings · strongest %d dBm · %,d spots on the map".format(s.samples, e.strongestRssi, e.cells.size),
-                style = MaterialTheme.typography.bodySmall,
-                color = Neon.TextDim
-            )
-            Text(
-                "Coloured spots show where you measured it: pale weak, yellow strong. GPS is only accurate to a " +
-                    "few metres, so treat the pin as a place to look, not an exact spot.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Neon.TextDim
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(end = 12.dp)) {
-            if (onDirections != null) {
-                OutlinedButton(onClick = onDirections) {
-                    Icon(Icons.Filled.Directions, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Directions")
-                }
-            }
-            if (onMarkCamera != null) {
-                OutlinedButton(onClick = onMarkCamera) { Text("It's a camera") }
-            }
-            TextButton(onClick = onDelete) {
-                Icon(Icons.Filled.DeleteOutline, null, Modifier.size(18.dp), tint = Neon.Magenta)
-                Spacer(Modifier.width(6.dp))
-                Text("Delete", color = Neon.Magenta)
-            }
+                "Rough area · ${problemHint(e.problem)}"
+            },
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Text(
+            "%,d readings · peak %d dBm".format(s.samples, e.strongestRssi),
+            style = MaterialTheme.typography.bodySmall.merge(Numeric),
+            color = Blackout.TextDim
+        )
+        Row(
+            Modifier.padding(top = 16.dp, end = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onDirections != null) PrimaryButton("Directions", onDirections)
+            if (onMarkCamera != null) QuietButton("It's a camera", onMarkCamera)
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, "Delete", tint = Blackout.TextDim) }
         }
     }
 }

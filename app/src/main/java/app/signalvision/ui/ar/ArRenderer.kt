@@ -142,14 +142,14 @@ internal class ArRenderer(
             tracking -> null
 
             camera.trackingState == TrackingState.PAUSED -> when (camera.trackingFailureReason) {
-                TrackingFailureReason.INSUFFICIENT_LIGHT -> "Too dark to track. Turn on a light."
-                TrackingFailureReason.EXCESSIVE_MOTION -> "Moving too fast. Slow down."
-                TrackingFailureReason.INSUFFICIENT_FEATURES -> "Point at something with more detail than a blank wall."
-                TrackingFailureReason.CAMERA_UNAVAILABLE -> "The camera is busy in another app."
-                else -> "Move the phone slowly to start tracking."
+                TrackingFailureReason.INSUFFICIENT_LIGHT -> "Too dark. Turn on a light"
+                TrackingFailureReason.EXCESSIVE_MOTION -> "Slow down"
+                TrackingFailureReason.INSUFFICIENT_FEATURES -> "Point at something with more detail"
+                TrackingFailureReason.CAMERA_UNAVAILABLE -> "Camera is busy in another app"
+                else -> "Move the phone slowly"
             }
 
-            else -> "Tracking stopped."
+            else -> "Tracking lost"
         }
         onFrame(ArFrame(tracking, hint, view.copyOf(), proj.copyOf(), position, forward, up, width, height, cloud.count, irSpots))
     }

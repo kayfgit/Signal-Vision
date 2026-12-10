@@ -31,13 +31,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Cameraswitch
+import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -58,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -80,9 +83,13 @@ import app.signalvision.detect.PreviewMapper
 import app.signalvision.detect.ScanMode
 import app.signalvision.detect.Sensitivity
 import app.signalvision.detect.SpotColor
+import app.signalvision.ui.common.Dot
+import app.signalvision.ui.common.PrimaryButton
+import app.signalvision.ui.common.QuietButton
+import app.signalvision.ui.common.Segmented
+import app.signalvision.ui.common.glass
 import app.signalvision.ui.startActivitySafely
-import app.signalvision.ui.theme.HudTitle
-import app.signalvision.ui.theme.Neon
+import app.signalvision.ui.theme.Blackout
 import kotlin.math.max
 
 @Composable
@@ -100,7 +107,7 @@ fun DetectScreen(vm: DetectViewModel) {
         if (!hasPermission) launcher.launch(Manifest.permission.CAMERA)
     }
 
-    Box(Modifier.fillMaxSize().background(Neon.Ink)) {
+    Box(Modifier.fillMaxSize().background(Blackout.Black)) {
         if (hasPermission) {
             Scanner(vm)
         } else {
@@ -165,10 +172,10 @@ private fun Scanner(vm: DetectViewModel) {
             cameraError = null
         } catch (e: IllegalArgumentException) {
             vm.attachCamera(null)
-            cameraError = "This camera isn't available on your phone."
+            cameraError = "This camera isn't available"
         } catch (e: IllegalStateException) {
             vm.attachCamera(null)
-            cameraError = "The camera couldn't start: ${e.message ?: "unknown error"}"
+            cameraError = "Camera couldn't start"
         }
     }
     DisposableEffect(Unit) {
@@ -191,106 +198,115 @@ private fun Scanner(vm: DetectViewModel) {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
         Overlay(analysis, mode, mirror = useFront, showRaw = showRaw)
 
-        Column(
+        Box(
             Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            contentAlignment = Alignment.TopCenter
         ) {
-            StatusBar(analysis, mode)
+            StatusPill(analysis, mode)
         }
 
-        Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(12.dp)
-                .background(Neon.Panel, RoundedCornerShape(16.dp))
-                .border(1.dp, Neon.Line, RoundedCornerShape(16.dp))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val warning = cameraError ?: if (noFlash) "This camera has no flashlight, so lens scanning won't work." else null
-            if (warning != null) Text(warning, color = Neon.Magenta, style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                ModeChip("IR LEDS", mode == ScanMode.IR) { vm.setMode(ScanMode.IR) }
-                ModeChip("LENS · BLINK", mode == ScanMode.GLINT_BLINK) { vm.setMode(ScanMode.GLINT_BLINK) }
-                ModeChip("LENS · STEADY", mode == ScanMode.GLINT_STEADY) { vm.setMode(ScanMode.GLINT_STEADY) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("SENSITIVITY", style = MaterialTheme.typography.labelSmall, color = Neon.TextDim)
-                Sensitivity.entries.forEach { s ->
-                    ModeChip(s.label.uppercase(), sensitivity == s) { vm.setSensitivity(s) }
-                }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = vm::toggleRaw) {
-                    Icon(Icons.Filled.BugReport, "Show every bright spot", tint = if (showRaw) Neon.Yellow else Neon.TextDim)
-                }
-                IconButton(onClick = vm::switchCamera) {
-                    Icon(Icons.Filled.Cameraswitch, if (useFront) "Use back camera" else "Use selfie camera", tint = Neon.Cyan)
-                }
-            }
-            Text(tipFor(mode, useFront), style = MaterialTheme.typography.bodySmall, color = Neon.TextDim)
-        }
-    }
-}
-
-@Composable
-private fun StatusBar(analysis: DetectViewModel.Analysis, mode: ScanMode) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(Neon.Panel, RoundedCornerShape(12.dp))
-            .border(1.dp, Neon.Line, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(if (mode == ScanMode.IR) "IR LED SCAN" else "LENS SCAN", style = HudTitle, color = Neon.Cyan)
-            val found = analysis.candidates.size
-            Text(
-                when {
-                    analysis.fps == 0f -> "STARTING CAMERA…"
-                    found == 0 -> "SCANNING… NOTHING FOUND YET"
-                    mode == ScanMode.IR -> if (found == 1) "1 IR LIGHT" else "$found IR LIGHTS"
-                    else -> if (found == 1) "1 POSSIBLE LENS" else "$found POSSIBLE LENSES"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = if (found > 0) Neon.Yellow else Neon.TextDim
-            )
-        }
-        if (mode != ScanMode.IR) {
-            Icon(
-                Icons.Filled.FlashlightOn,
-                "Flashlight",
-                tint = if (analysis.torchOn) Neon.Yellow else Neon.TextDim,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.size(8.dp))
-        }
-        Text("%.0f FPS".format(analysis.fps), style = MaterialTheme.typography.labelSmall, color = Neon.TextDim)
-    }
-}
-
-@Composable
-private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = Neon.Cyan,
-            selectedLabelColor = Neon.Ink,
-            labelColor = Neon.Cyan
+        ScannerControls(
+            warning = cameraError ?: if (noFlash) "No flashlight on this camera" else null,
+            mode = mode,
+            sensitivity = sensitivity,
+            showRaw = showRaw,
+            useFront = useFront,
+            onMode = vm::setMode,
+            onSensitivity = vm::setSensitivity,
+            onToggleRaw = vm::toggleRaw,
+            onSwitchCamera = vm::switchCamera,
+            modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
         )
-    )
+    }
+}
+
+/** Mode, sensitivity, debug and camera switch, with a one-line tip, at the bottom of the scanner. */
+@Composable
+internal fun ScannerControls(
+    warning: String?,
+    mode: ScanMode,
+    sensitivity: Sensitivity,
+    showRaw: Boolean,
+    useFront: Boolean,
+    onMode: (ScanMode) -> Unit,
+    onSensitivity: (Sensitivity) -> Unit,
+    onToggleRaw: () -> Unit,
+    onSwitchCamera: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(14.dp)
+            .glass(RoundedCornerShape(28.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (warning != null) Text(warning, color = Blackout.Red, style = MaterialTheme.typography.bodySmall)
+        Segmented(
+            listOf(ScanMode.IR, ScanMode.GLINT_BLINK, ScanMode.GLINT_STEADY),
+            mode,
+            {
+                when (it) {
+                    ScanMode.IR -> "IR"
+                    ScanMode.GLINT_BLINK -> "Lens · blink"
+                    ScanMode.GLINT_STEADY -> "Lens · steady"
+                }
+            },
+            onMode,
+            Modifier.fillMaxWidth()
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Segmented(Sensitivity.entries, sensitivity, { it.label }, onSensitivity, Modifier.weight(1f))
+            Spacer(Modifier.width(6.dp))
+            IconButton(onClick = onToggleRaw) {
+                Icon(Icons.Outlined.BugReport, "Show every bright spot", tint = if (showRaw) Blackout.Amber else Blackout.TextDim)
+            }
+            IconButton(onClick = onSwitchCamera) {
+                Icon(Icons.Outlined.Cameraswitch, if (useFront) "Use back camera" else "Use selfie camera")
+            }
+        }
+        Text(
+            tipFor(mode),
+            style = MaterialTheme.typography.bodySmall,
+            color = Blackout.TextDim,
+            modifier = Modifier.padding(horizontal = 6.dp)
+        )
+    }
+}
+
+@Composable
+internal fun StatusPill(analysis: DetectViewModel.Analysis, mode: ScanMode) {
+    val found = analysis.candidates.size
+    Row(Modifier.glass().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Dot(if (found > 0) Blackout.Amber else Blackout.TextDim, 7.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            when {
+                analysis.fps == 0f -> "Starting camera"
+                found == 0 -> "Scanning"
+                mode == ScanMode.IR -> if (found == 1) "1 IR light" else "$found IR lights"
+                else -> if (found == 1) "1 possible lens" else "$found possible lenses"
+            },
+            style = MaterialTheme.typography.labelLarge,
+            color = if (found > 0) Blackout.Text else Blackout.TextDim
+        )
+        if (mode != ScanMode.IR && analysis.torchOn) {
+            Spacer(Modifier.width(10.dp))
+            Icon(Icons.Filled.FlashlightOn, "Flashlight on", tint = Blackout.Amber, modifier = Modifier.size(14.dp))
+        }
+    }
 }
 
 @Composable
 private fun Overlay(analysis: DetectViewModel.Analysis, mode: ScanMode, mirror: Boolean, showRaw: Boolean) {
     val measurer = rememberTextMeasurer()
-    val labelStyle = remember { TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp) }
+    val labelStyle = remember {
+        TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp, shadow = Shadow(Color.Black.copy(alpha = 0.8f), blurRadius = 6f))
+    }
     Canvas(Modifier.fillMaxSize()) {
         if (analysis.bufferWidth == 0) return@Canvas
         fun map(x: Float, y: Float) = PreviewMapper.toView(
@@ -307,13 +323,13 @@ private fun Overlay(analysis: DetectViewModel.Analysis, mode: ScanMode, mirror: 
         if (showRaw) {
             for (s in analysis.spots) {
                 val (vx, vy) = map(s.x, s.y)
-                drawCircle(Neon.Cyan.copy(alpha = 0.7f), radius = 5.dp.toPx(), center = Offset(vx, vy), style = Stroke(1.5.dp.toPx()))
+                drawCircle(Blackout.Blue.copy(alpha = 0.7f), radius = 5.dp.toPx(), center = Offset(vx, vy), style = Stroke(1.5.dp.toPx()))
             }
         }
         for (c in analysis.candidates) {
             val (vx, vy) = map(c.x, c.y)
             val radius = max(22.dp.toPx(), c.size * scale * 1.5f)
-            val color = if (c.confidence >= 0.8f) Neon.Magenta else Neon.Yellow
+            val color = if (c.confidence >= 0.8f) Blackout.Red else Blackout.Amber
             reticle(Offset(vx, vy), radius, color)
             val label = "${labelFor(c, mode)} ${(c.confidence * 100).toInt()}%"
             val text = measurer.measure(label, labelStyle.copy(color = color))
@@ -323,63 +339,32 @@ private fun Overlay(analysis: DetectViewModel.Analysis, mode: ScanMode, mirror: 
 }
 
 private fun DrawScope.reticle(center: Offset, radius: Float, color: Color) {
-    val stroke = 2.dp.toPx()
-    drawCircle(color.copy(alpha = 0.25f), radius = radius * 0.35f, center = center)
-    drawCircle(color, radius = radius, center = center, style = Stroke(stroke))
-    val tick = radius * 0.45f
-    for ((dx, dy) in listOf(1f to 0f, -1f to 0f, 0f to 1f, 0f to -1f)) {
-        drawLine(
-            color,
-            Offset(center.x + dx * (radius - tick / 2), center.y + dy * (radius - tick / 2)),
-            Offset(center.x + dx * (radius + tick / 2), center.y + dy * (radius + tick / 2)),
-            strokeWidth = stroke
-        )
-    }
+    drawCircle(color.copy(alpha = 0.18f), radius = radius, center = center)
+    drawCircle(color, radius = radius, center = center, style = Stroke(1.5.dp.toPx()))
 }
 
 private fun labelFor(c: Candidate, mode: ScanMode) = when {
-    mode != ScanMode.IR -> "LENS?"
+    mode != ScanMode.IR -> "Lens?"
     c.color == SpotColor.PURPLE -> "IR"
     else -> "IR?"
 }
 
-private fun tipFor(mode: ScanMode, front: Boolean): String = when (mode) {
-    ScanMode.IR ->
-        "Works in the dark: night-vision cameras glow as steady purple-white dots. " +
-            "Test it by pointing a TV remote at the phone and pressing a button." +
-            if (front) "" else " The selfie camera often sees IR better."
-
-    ScanMode.GLINT_BLINK ->
-        "Hold the phone near eye level and sweep slowly. A lens bounces the flashlight straight back, " +
-            "so its glint blinks with it. Best within a few metres."
-
-    ScanMode.GLINT_STEADY ->
-        "Flashlight stays on. Look for a tiny, sharp reflection that stays put as you move a little. " +
-            "Glass and shiny objects reflect too, so check what you find."
-} + " A mark is a hint, not proof."
+private fun tipFor(mode: ScanMode): String = when (mode) {
+    ScanMode.IR -> "In the dark, night-vision LEDs glow purple-white"
+    ScanMode.GLINT_BLINK -> "Sweep slowly. A lens blinks with the flash"
+    ScanMode.GLINT_STEADY -> "Look for a tiny glint that stays put"
+}
 
 @Composable
 private fun PermissionPanel(askedOnce: Boolean, onGrant: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
     Column(
-        modifier
-            .padding(24.dp)
-            .background(Neon.Panel, RoundedCornerShape(16.dp))
-            .border(1.dp, Neon.Line, RoundedCornerShape(16.dp))
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier.padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("CAMERA ACCESS", style = HudTitle, color = Neon.Cyan)
-        Text(
-            "The scanner uses your camera to spot infrared lights and lens reflections. " +
-                "The picture is analysed on your phone and never recorded or uploaded.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Button(onClick = onGrant, colors = ButtonDefaults.buttonColors(containerColor = Neon.Cyan, contentColor = Neon.Ink)) {
-            Text("Allow camera")
-        }
-        if (askedOnce) {
-            TextButton(onClick = onSettings) { Text("Open app settings", color = Neon.Cyan) }
-        }
-        Spacer(Modifier.height(0.dp))
+        Icon(Icons.Outlined.CenterFocusWeak, null, tint = Blackout.TextFaint, modifier = Modifier.size(40.dp))
+        Text("Camera access needed", style = MaterialTheme.typography.bodyMedium, color = Blackout.TextDim)
+        PrimaryButton("Allow", onGrant)
+        if (askedOnce) QuietButton("Open settings", onSettings, color = Blackout.TextDim)
     }
 }

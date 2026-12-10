@@ -390,12 +390,12 @@ class CameraMapController(
     private fun activateLocation(s: Style) {
         runCatching {
             val options = LocationComponentOptions.builder(context)
-                .foregroundTintColor("#00F0FF".toColorInt())
-                .bearingTintColor("#00F0FF".toColorInt())
-                .accuracyColor("#00F0FF".toColorInt())
+                .foregroundTintColor(Color.WHITE)
+                .bearingTintColor(Color.WHITE)
+                .accuracyColor(Color.WHITE)
                 .accuracyAlpha(0.12f)
                 .pulseEnabled(true)
-                .pulseColor("#00F0FF".toColorInt())
+                .pulseColor(Color.WHITE)
                 .build()
             val component = map.locationComponent
             component.activateLocationComponent(
@@ -438,9 +438,9 @@ class CameraMapController(
                         linear(),
                         get("s"),
                         stop(0f, Expression.color("#CCE0F2".toColorInt())),
-                        stop(0.33f, Expression.color("#00F0FF".toColorInt())),
-                        stop(0.66f, Expression.color("#05FFA1".toColorInt())),
-                        stop(1f, Expression.color("#FCEE0A".toColorInt()))
+                        stop(0.33f, Expression.color("#64D2FF".toColorInt())),
+                        stop(0.66f, Expression.color("#30D158".toColorInt())),
+                        stop(1f, Expression.color("#FFD60A".toColorInt()))
                     )
                 ),
                 circleRadius(6f),
@@ -480,7 +480,7 @@ class CameraMapController(
                 circleRadius(interpolate(linear(), zoom(), stop(10, 2.5f), stop(16, 5.5f), stop(19, 8f))),
                 // Cameras you added get a white ring.
                 circleStrokeColor(
-                    Expression.switchCase(get("user"), Expression.color(Color.WHITE), Expression.color("#0A0E14".toColorInt()))
+                    Expression.switchCase(get("user"), Expression.color(Color.WHITE), Expression.color("#000000".toColorInt()))
                 ),
                 circleStrokeWidth(Expression.switchCase(get("user"), literal(2.5f), literal(1.5f)))
             ).withFilter(unclustered)
@@ -489,7 +489,7 @@ class CameraMapController(
         val clustered = has("point_count")
         s.addLayer(
             CircleLayer(LAYER_CLUSTERS_GLOW, SOURCE_CAMERAS).withProperties(
-                circleColor("#00F0FF".toColorInt()),
+                circleColor("#FFFFFF".toColorInt()),
                 circleRadius(step(get("point_count"), literal(22f), stop(10, 27f), stop(50, 33f), stop(200, 40f))),
                 circleBlur(1f),
                 circleOpacity(0.35f)
@@ -497,10 +497,10 @@ class CameraMapController(
         )
         s.addLayer(
             CircleLayer(LAYER_CLUSTERS, SOURCE_CAMERAS).withProperties(
-                circleColor("#0A0E14".toColorInt()),
+                circleColor("#000000".toColorInt()),
                 circleOpacity(0.85f),
                 circleRadius(step(get("point_count"), literal(14f), stop(10, 17f), stop(50, 21f), stop(200, 25f))),
-                circleStrokeColor("#00F0FF".toColorInt()),
+                circleStrokeColor("#FFFFFF".toColorInt()),
                 circleStrokeWidth(2f)
             ).withFilter(clustered)
         )
@@ -509,30 +509,30 @@ class CameraMapController(
                 textField(Expression.toString(get("point_count_abbreviated"))),
                 textFont(arrayOf("Noto Sans Regular")),
                 textSize(12f),
-                textColor("#00F0FF".toColorInt()),
+                textColor("#FFFFFF".toColorInt()),
                 textAllowOverlap(true),
                 textIgnorePlacement(true)
             ).withFilter(clustered)
         )
 
-        val magenta = "#FF2A6D".toColorInt()
+        val signal = "#FF375F".toColorInt()
         s.addLayer(
             FillLayer(LAYER_SIG_AREA_FILL, SOURCE_SIG_AREAS).withProperties(
-                fillColor(magenta),
+                fillColor(signal),
                 fillOpacity(Expression.switchCase(get("rough"), literal(0.06f), literal(0.14f)))
             )
         )
         // Solid outline for an estimate, dashed for a rough area.
         s.addLayer(
             LineLayer(LAYER_SIG_AREA_LINE, SOURCE_SIG_AREAS).withProperties(
-                lineColor(magenta),
+                lineColor(signal),
                 lineWidth(1.5f),
                 lineOpacity(0.8f)
             ).withFilter(Expression.eq(get("rough"), literal(false)))
         )
         s.addLayer(
             LineLayer(LAYER_SIG_AREA_DASH, SOURCE_SIG_AREAS).withProperties(
-                lineColor(magenta),
+                lineColor(signal),
                 lineWidth(1.5f),
                 lineOpacity(0.8f),
                 lineDasharray(arrayOf(2f, 2f))
@@ -540,9 +540,9 @@ class CameraMapController(
         )
         s.addLayer(
             CircleLayer(LAYER_SIG_POINT, SOURCE_SIG_POINTS).withProperties(
-                circleColor(Expression.switchCase(get("sel"), Expression.color(magenta), Expression.color("#0A0E14".toColorInt()))),
+                circleColor(Expression.switchCase(get("sel"), Expression.color(signal), Expression.color("#000000".toColorInt()))),
                 circleRadius(Expression.switchCase(get("sel"), literal(7f), literal(5f))),
-                circleStrokeColor(magenta),
+                circleStrokeColor(signal),
                 circleStrokeWidth(2f)
             )
         )
@@ -551,8 +551,8 @@ class CameraMapController(
                 textField(get("label")),
                 textFont(arrayOf("Noto Sans Regular")),
                 textSize(11f),
-                textColor(magenta),
-                textHaloColor("#0A0E14".toColorInt()),
+                textColor(signal),
+                textHaloColor("#000000".toColorInt()),
                 textHaloWidth(1.5f),
                 textOffset(arrayOf(0f, 1.3f)),
                 textAnchor(Property.TEXT_ANCHOR_TOP)

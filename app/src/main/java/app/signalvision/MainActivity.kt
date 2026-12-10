@@ -34,7 +34,7 @@ import app.signalvision.ui.extras.ExtrasViewModel
 import app.signalvision.ui.log.SignalLogViewModel
 import app.signalvision.ui.signals.SignalsScreen
 import app.signalvision.ui.signals.SignalsViewModel
-import app.signalvision.ui.theme.Neon
+import app.signalvision.ui.theme.Blackout
 import app.signalvision.ui.theme.SignalVisionTheme
 
 class MainActivity : ComponentActivity() {
@@ -57,13 +57,13 @@ class MainActivity : ComponentActivity() {
                 // Back from another tab returns home first; screens' own back handlers (e.g. closing the finder) win.
                 BackHandler(enabled = tab != Tab.SIGNALS) { tab = Tab.SIGNALS }
 
-                Column(Modifier.fillMaxSize().background(Neon.Ink)) {
+                Column(Modifier.fillMaxSize().background(Blackout.Black)) {
                     // The tab bar handles the navigation-bar inset, so screens above it don't pad for it again.
                     Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.navigationBars)) {
                         when (tab) {
                             Tab.SIGNALS -> SignalsScreen(signalsVm, onAbout = { showAbout = true })
                             Tab.AR -> ArScreen(signalsVm, mapVm, logVm)
-                            Tab.MAP -> MapScreen(mapVm, logVm, onAbout = { showAbout = true })
+                            Tab.MAP -> MapScreen(mapVm, logVm)
                             Tab.OPTICAL -> DetectScreen(detectVm)
                             Tab.EXTRAS -> ExtrasScreen(extrasVm)
                         }
