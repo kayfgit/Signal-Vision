@@ -92,7 +92,7 @@ data class RangeSample(val position: Vec3, val rangeM: Float, val sdM: Float, va
  * [distanceHighM].
  */
 data class LocateEstimate(
-    /** Posterior mean position. */
+    /** Best position: the posterior median along each axis (robust to a long tail of far-off candidates). */
     val position: Vec3,
     val from: Vec3,
     val direction: Vec3,
@@ -528,8 +528,11 @@ object LocatorMath {
             return dist[order.last()]
         }
 
+        // The centre is the median along each axis: with few readings the posterior has a long tail out to
+        // the edge of the search area, which would drag an average away from where the probability is.
+        val centre = Vec3(weightedMedian(px, wt).toFloat(), my.toFloat(), weightedMedian(pz, wt).toFloat())
         return LocateEstimate(
-            position = Vec3(mx.toFloat(), my.toFloat(), mz.toFloat()),
+            position = centre,
             from = from,
             direction = Vec3(cos(bearing).toFloat(), 0f, sin(bearing).toFloat()),
             spreadDeg = spread.toFloat(),
@@ -544,6 +547,16 @@ object LocatorMath {
             exponent = (bestParams[1] * ln(10.0) / 10.0).toFloat(),
             bodyLossDb = bestParams[2].toFloat()
         )
+    }
+
+    private fun weightedMedian(v: List<Double>, w: DoubleArray): Double {
+        val order = v.indices.sortedBy { v[it] }
+        var c = 0.0
+        for (i in order) {
+            c += w[i]
+            if (c >= 0.5) return v[i]
+        }
+        return v[order.last()]
     }
 
     // ---- small linear algebra ----
