@@ -37,7 +37,9 @@ data class SignalSource(
     /** Made-up address (randomised), so the maker can't be told from it. */
     val privateAddress: Boolean,
     /** The Wi-Fi network this phone is connected to. */
-    val connected: Boolean = false
+    val connected: Boolean = false,
+    /** A name you gave it ([SignalNames]); shown instead of [name]. */
+    val customName: String? = null
 )
 
 /**

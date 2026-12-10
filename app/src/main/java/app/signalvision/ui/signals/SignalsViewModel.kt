@@ -6,22 +6,28 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.signalvision.data.BleScanner
 import app.signalvision.data.WifiScanner
+import app.signalvision.log.SignalLogDb
+import app.signalvision.log.SignalNameRow
 import app.signalvision.signals.Finder
 import app.signalvision.signals.RssiSample
 import app.signalvision.signals.SignalHub
 import app.signalvision.signals.SignalKind
+import app.signalvision.signals.SignalNames
 import app.signalvision.signals.SignalSource
 import app.signalvision.signals.Suspicion
 import app.signalvision.signals.Trend
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** Wi-Fi + Bluetooth scanning and the hot/cold finder. Results live in memory only. */
+/** Wi-Fi + Bluetooth scanning and the hot/cold finder. Results live in memory; names you give signals are saved. */
 class SignalsViewModel(app: Application) : AndroidViewModel(app) {
 
     enum class Filter(val label: String) { ALL("All"), WIFI("Wi-Fi"), BLUETOOTH("Bluetooth"), FLAGGED("Cameras") }
@@ -55,7 +61,19 @@ class SignalsViewModel(app: Application) : AndroidViewModel(app) {
     private val _filter = MutableStateFlow(Filter.ALL)
     val filter: StateFlow<Filter> = _filter.asStateFlow()
 
+    private val dao = SignalLogDb.get(app).dao()
+
+    /** Names you gave signals, by id. */
+    private val names: StateFlow<Map<String, String>> = dao.names()
+        .map { rows -> rows.associate { it.id to it.name } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
     private var tickJob: Job? = null
+
+    init {
+        // A rename shows straight away, not at the next tick.
+        viewModelScope.launch { names.collect { if (tickJob != null) tick() } }
+    }
 
     fun start() {
         if (tickJob != null) return
@@ -95,19 +113,33 @@ class SignalsViewModel(app: Application) : AndroidViewModel(app) {
         _filter.value = filter
     }
 
+    /** Gives a signal your own name; blank text removes it. Saved on this phone. */
+    fun rename(id: String, input: String) {
+        val name = SignalNames.normalize(input)
+        viewModelScope.launch {
+            if (name == null) dao.deleteName(id) else dao.saveName(SignalNameRow(id, name, System.currentTimeMillis()))
+        }
+    }
+
     /** The latest reading of one source (thread-safe; used by the AR view on its render thread). */
     fun latest(id: String): RssiSample? = store.latest(id)
 
     private fun tick() {
         val now = SystemClock.elapsedRealtime()
-        val list = store.snapshot(now)
+        val list = SignalNames.apply(store.snapshot(now), names.value)
         _sources.value = list
         val id = _selectedId.value ?: return
         val source = list.find { it.id == id }
         if (source == null) {
             // Dropped from the list: keep showing the last reading, marked lost.
             _finder.value =
-                _finder.value?.takeIf { it.source.id == id }?.let { it.copy(lost = true, msSinceSeen = now - it.source.lastSeenMs) }
+                _finder.value?.takeIf { it.source.id == id }?.let {
+                    it.copy(
+                        source = it.source.copy(customName = names.value[id]),
+                        lost = true,
+                        msSinceSeen = now - it.source.lastSeenMs
+                    )
+                }
             return
         }
         val history = store.history(id)
