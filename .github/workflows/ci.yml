@@ -30,8 +30,9 @@ jobs:
       - name: Format check (Spotless + ktlint)
         run: ./gradlew spotlessCheck
 
-      - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest
+      # Runs every unit test and compares the screenshot tests with app/src/test/snapshots.
+      - name: Unit and screenshot tests
+        run: ./gradlew :app:verifyPaparazziDebug
 
       - name: Android Lint
         run: ./gradlew :app:lintRelease
@@ -53,3 +54,4 @@ jobs:
           path: |
             app/build/reports/
             app/build/test-results/
+            app/build/paparazzi/failures/
