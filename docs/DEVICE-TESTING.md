@@ -61,9 +61,28 @@ The app opens on the **SIGNALS** tab. Allow location and "Nearby devices".
 | S9 | Leave the screen, and lock the phone while on it | Scanning stops (battery); it resumes when you come back |
 | S10 | Sound toggle in the finder | Beeps follow the ticks |
 
+## Locate checklist
+
+Tap the second tab (the cube icon). It opens in **Locate**; *AR view* is the other half of the switch at the bottom.
+Use a Bluetooth device you can hide (earbuds, a tag, a watch) and, separately, your own Wi-Fi router.
+
+| # | Test | Expected |
+| --- | --- | --- |
+| LC1 | Open the tab | Dimmed camera picture, signal picker at the top, *Locate / AR view* switch at the bottom. Android 13+ asks for *Nearby devices* (for Wi-Fi distance pings) |
+| LC2 | Pick the Bluetooth device, hold the phone in front of you | *Turn slowly* with a ring of 8 segments; a dot marks where you face |
+| LC3 | Turn slowly on the spot | Segments fill as you face each way; a faint arrow and wedge appear; after a full turn it says *Step aside* or shows a distance |
+| LC4 | Follow the instructions until it says *It's here* | Note the time and how far the device really is (goal: within ~1 m most of the time, in about a minute) |
+| LC5 | Turn around while it shows an arrow | The arrow keeps pointing at the same place in the room (it turns with you, smoothly) |
+| LC6 | Have someone move the device while you're at *It's here* | It goes back to an arrow and a distance within a few seconds of walking |
+| LC7 | Pick your own Wi-Fi network | If the router supports round-trip-time ranging, a green *Distance ping* pill shows and it homes in fast. If not, an amber *Updates slowly* pill: it zig-zags (*Walk this way*) instead of asking you to turn |
+| LC8 | Start-over button (top right) | Back to *Turn slowly* with an empty ring |
+| LC9 | Switch to *AR view* and back | The AR overlay (glow, rings, layers) works as before; Locate keeps its readings |
+
+Report: device and router models, LC4 times and final distances, and whether the *Distance ping* pill appeared.
+
 ## AR view checklist
 
-Tap the **AR VIEW** tab. The first time, Android may ask to install or update "Google Play Services for AR".
+Tap the second tab, then **AR view** at the bottom. The first time, Android may ask to install or update "Google Play Services for AR".
 
 | # | Test | Expected |
 | --- | --- | --- |
@@ -175,6 +194,8 @@ Outside near a mapped camera (or one you added in 0.7.0) works best.
 | Finder smoothing, trend windows, distance model | `signals/SignalStore.kt`, `signals/Finder.kt` |
 | Wi-Fi scan interval (normal / while tracking) | `ui/signals/SignalsViewModel.kt` |
 | AR reading spacing, orb size and placement | `ar/SignalTrail.kt`, `ui/ar/ArState.kt` |
+| Locate: radio priors (strength at 1 m, exponent, body loss, shadowing, fading), grouping, search grid, round-trip-time noise | `locate/Locator.kt` (`LocatorSpec.BLUETOOTH`, `LocatorSpec.WIFI`) |
+| Locate: when to turn, step aside, keep walking or call it found | `locate/Guide.kt` (`GuideTuning`); check changes with the benchmark (see docs/LOCATING.md) |
 | What gets logged (GPS accuracy/age, interval, standing still, max reading age) | `log/SampleGate.kt`, `log/SampleRecorder.kt` |
 | Outdoor fit (exponent, margin, grid, uncertainty discount), heat cell size, hearing range | `ar/SourceModel.kt` (`FitSpec.OUTDOOR`), `log/SourceLocator.kt` |
 | Recording Wi-Fi interval, GPS interval, write interval | `log/RecorderService.kt` |

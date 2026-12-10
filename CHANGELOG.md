@@ -4,6 +4,55 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.12.0] - 2026-12-10
+
+**TL;DR**
+- The AR tab now opens in **Locate**: a big arrow that points to the signal, a wedge showing how sure it is, a distance, and one instruction at a time (turn slowly, step aside, walk this way, it's here). The old AR view is one tap away.
+- It works it out from how the signal fades as you move, how your own body blocks it when it's behind you, and, for Wi-Fi routers that support it, direct distance pings.
+- Measured in 200 simulated searches per radio, against the old method after 90 s:
+  - Bluetooth: you end up within 1.5 m of the source 75% of the time (was 56%).
+  - Wi-Fi routers that answer distance pings: 82% (was 46%).
+  - Ordinary Wi-Fi improved less (38%, was 33%), because Android only updates it every 3 s.
+- For Bluetooth and ping-capable Wi-Fi it reaches the theoretical limit for the readings a phone can get; [docs/LOCATING.md](docs/LOCATING.md) explains why that's the floor.
+
+### Added
+- `locate/Locator.kt`: a Bayesian locator.
+  - Uses log-distance path loss with the transmit strength, exponent and body loss integrated out.
+  - Adds a body-shadow term from which way the phone faced, and shadowing correlated over 2 m.
+  - Adds heavy-tailed round-trip-time ranges and a mild "near where you've been" prior.
+  - Searches a two-level grid over three source heights.
+  - Gives the direction with a 68% arc, the distance with a 68% range, and the chance it's within a metre.
+  - Repeats of the connected Wi-Fi's strength within 3 s are dropped, since Android hasn't refreshed it yet.
+- `locate/Guide.kt`: the next step.
+  - Turns on the spot pace themselves to the readings, and a ring shows which directions are done.
+  - Steps aside when the direction is vague and walks along the arrow when it's clear.
+  - Says "found" when it's most likely within a metre.
+  - Zig-zags instead of turning when readings arrive less than once a second.
+- `data/RttRanger.kt`: Wi-Fi round-trip-time ranging (802.11mc, and 802.11az on Android 15+) a few times a second for
+  access points that support it; each answer also carries a fresh signal strength. New permission:
+  `NEARBY_WIFI_DEVICES` (Android 13+), asked for on the Locate tab.
+- Locate screen (`ui/locate/`): dimmed camera picture, arrow and confidence wedge (they stay fixed on the room as you
+  turn), turn ring, distance with its range, live dBm, a green *Distance ping* pill when ranging works, and an amber
+  *Updates slowly* pill for ordinary Wi-Fi. A *Locate / AR view* switch at the bottom.
+- Simulator and benchmark (`app/src/test/java/app/signalvision/locate/`):
+  - A flat with walls, correlated shadowing, multipath fading, body shadow, antenna pattern, AR drift and realistic
+    update rates.
+  - Compares the old and new methods, plus both mixes, with the Cramér–Rao bound for each search.
+  - A 10-trial version runs with the tests; `LOCATE_TRIALS=200` gives the full report
+    ([docs/locate-benchmark.md](docs/locate-benchmark.md)).
+- Tests for the locator and the guide, and screenshot tests for the four Locate steps (existing tests and screenshots
+  unchanged).
+
+### Changed
+- The second tab is called Locate (same icon) and opens in Locate mode. The AR view (glow, rings, layers) is unchanged
+  under *AR view*.
+- Version 0.12.0 (versionCode 14).
+
+### Known issues
+- Not tested on a phone yet: the numbers come from simulation. See the Locate checklist in docs/DEVICE-TESTING.md.
+- Ordinary Wi-Fi (no distance pings): the position estimate is about as good as before, not better. Its wedge, and
+  the one for distance pings, is drawn narrower than it should be (holds the truth 44–51% of the time instead of 68%).
+
 ## [0.11.0] - 2026-12-10
 
 **TL;DR**
