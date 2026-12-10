@@ -411,10 +411,10 @@ class CameraMapController(
         }
     }
 
-    private fun kindColor(): Expression {
-        val stops = CameraKind.entries.flatMap { listOf(literal(it.key), Expression.color(it.color.toInt())) }
-        return match(get("kind"), Expression.color(CameraKind.UNKNOWN.color.toInt()), *stops.toTypedArray())
-    }
+    private fun kindColor(): Expression = kindMatch(
+        CameraKind.entries.map { it.key to Expression.color(it.color.toInt()) },
+        Expression.color(CameraKind.UNKNOWN.color.toInt())
+    )
 
     private fun addLayers(s: Style) {
         s.addSource(
@@ -598,4 +598,13 @@ class CameraMapController(
         /** Heat cells are 4 m squares; circles a bit bigger overlap into a smooth patch. */
         private const val HEAT_RADIUS_M = 3.5
     }
+}
+
+/** `["match", ["get", "kind"], key1, out1, …, fallback]`: picks a per-kind style value. */
+internal fun kindMatch(outputs: List<Pair<String, Expression>>, fallback: Expression): Expression {
+    // The (input, default, vararg Stop) overload puts the default last, where the style spec wants it.
+    // Spreading bare Expressions picks match(vararg Expression) instead, which leaves the default in a
+    // label slot: MapLibre rejects that expression and draws every camera in its default black.
+    val stops = outputs.map { (key, out) -> stop(key, out) }
+    return match(get("kind"), fallback, *stops.toTypedArray())
 }
