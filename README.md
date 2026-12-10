@@ -16,7 +16,7 @@ camera-like or destructive, amber for warnings, green for good, plus the signal-
 camera and the map float on translucent black. Screenshot tests render every main screen with sample data
 (`app/src/test/snapshots/images/`), so changes to the look show up in review.
 
-## Features (v0.13.0)
+## Features (v0.13.1)
 
 The app has five tabs.
 

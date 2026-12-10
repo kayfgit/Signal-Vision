@@ -120,7 +120,7 @@ Best done outside, walking around a block, or around your home with your own rou
 | R6 | Signal log button (timeline icon) | List of recorded signals, camera-like ones first, with reading counts |
 | R7 | Pick your router (or a signal you walked around) | Map flies there; coloured spots along your path, greener/yellower near it; a pin with a circle, or a dashed area with a tip |
 | R8 | Compare the pin with where it really is | Note the distance. Expect within ~10–20 m with a walk around it; worse along a single street |
-| R9 | "Show estimated locations" switch | Pins with names for every signal with enough readings; tap one to open its card |
+| R9 | "Show all on map" switch (on by default) | Pins with names for every signal with enough readings; signals only heard from one spot get a dashed circle; tap one to open its card |
 | R10 | Delete one signal (bin icon), then "Delete all" | It disappears; then the list is empty |
 | R11 | Signals tab header | Red record button there starts/stops the same recording |
 | R12 | Record with the Signals tab open, finder on a Wi-Fi network | Finder still works (scanners are shared) |

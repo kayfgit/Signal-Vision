@@ -4,6 +4,20 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.13.1] - 2026-12-10
+
+**TL;DR**
+- After recording, the map now shows what was heard straight away. Before, it showed nothing unless you opened the
+  signal log and turned on "Show all on map". Even then it hid every signal you hadn't walked around.
+- Signals recorded from one spot show as a dashed "somewhere around here" circle. Walking around them on a long
+  route outside turns that into a pin.
+
+### Fixed
+- `layerEstimates()` (was inline in `SignalLogViewModel`) dropped signals whose outdoor fit failed (too small an
+  area walked), so recording in one place never put anything on the map. They now show as rough areas, like a
+  selected one already did (`LayerEstimatesTest`, which failed before the fix).
+- "Show all on map" in the signal log starts on.
+
 ## [0.13.0] - 2026-12-10
 
 **TL;DR**
