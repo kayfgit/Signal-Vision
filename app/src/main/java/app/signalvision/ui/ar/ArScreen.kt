@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.ViewInAr
@@ -102,6 +103,7 @@ import app.signalvision.signals.Cells
 import app.signalvision.signals.Finder
 import app.signalvision.signals.SignalKind
 import app.signalvision.signals.SignalSource
+import app.signalvision.signals.label
 import app.signalvision.ui.MapViewModel
 import app.signalvision.ui.common.PrimaryButton
 import app.signalvision.ui.common.RoundButton
@@ -115,6 +117,7 @@ import app.signalvision.ui.locate.LocateState
 import app.signalvision.ui.log.EstimatedSource
 import app.signalvision.ui.log.SignalLogViewModel
 import app.signalvision.ui.log.logLabel
+import app.signalvision.ui.signals.RenameSheet
 import app.signalvision.ui.signals.SignalsViewModel
 import app.signalvision.ui.signals.scanPermissions
 import app.signalvision.ui.theme.Blackout
@@ -295,6 +298,7 @@ fun ArScreen(signals: SignalsViewModel, map: MapViewModel, log: SignalLogViewMod
         }
     }
     var picking by remember { mutableStateOf(false) }
+    var renamingId by remember { mutableStateOf<String?>(null) }
     val layers by state.layers.collectAsStateWithLifecycle()
     var showLayers by remember { mutableStateOf(false) }
     LaunchedEffect(layers) {
@@ -359,10 +363,21 @@ fun ArScreen(signals: SignalsViewModel, map: MapViewModel, log: SignalLogViewMod
 
     if (showLayers) ArLayersSheet(layers, state::toggle) { showLayers = false }
     if (picking) {
-        TargetPicker(sources, targetId, onDismiss = { picking = false }) {
+        TargetPicker(
+            sources,
+            targetId,
+            onDismiss = { picking = false },
+            onRename = {
+                picking = false
+                renamingId = it
+            }
+        ) {
             state.setTarget(it)
             picking = false
         }
+    }
+    sources.find { it.id == renamingId }?.let { s ->
+        RenameSheet(s, onSave = { signals.rename(s.id, it) }, onDismiss = { renamingId = null })
     }
 }
 
@@ -389,7 +404,7 @@ internal fun TargetBar(target: SignalSource?, hasTarget: Boolean, onPick: () -> 
             }
             Text(
                 when {
-                    target != null -> label(target)
+                    target != null -> target.label
                     hasTarget -> "Signal not heard"
                     else -> "Pick a signal"
                 },
@@ -417,8 +432,6 @@ internal fun TargetBar(target: SignalSource?, hasTarget: Boolean, onPick: () -> 
 /** Wi-Fi round-trip-time ranging needs the nearby-devices permission from Android 13. */
 private val rttPermissions: Array<String> =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES) else emptyArray()
-
-private fun label(s: SignalSource) = s.name ?: if (s.kind == SignalKind.WIFI) "Hidden network" else "Unnamed device"
 
 @Composable
 private fun ArOverlayLayer(state: ArState) {
@@ -607,7 +620,13 @@ private fun Message(text: String, action: String?, onAction: () -> Unit) {
 }
 
 @Composable
-private fun TargetPicker(sources: List<SignalSource>, current: String?, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+private fun TargetPicker(
+    sources: List<SignalSource>,
+    current: String?,
+    onDismiss: () -> Unit,
+    onRename: (String) -> Unit,
+    onPick: (String) -> Unit
+) {
     Sheet(onDismiss, title = "Show signal") {
         // Connected network first (fastest updates), then Bluetooth (frequent), then other Wi-Fi.
         val ordered = sources.sortedWith(
@@ -633,10 +652,15 @@ private fun TargetPicker(sources: List<SignalSource>, current: String?, onDismis
                     )
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(label(s), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (s.connected) Text("Connected · fast", style = MaterialTheme.typography.bodySmall, color = Blackout.Green)
                     }
                     Text("${s.smoothedRssi.toInt()}", style = MaterialTheme.typography.bodySmall.merge(Numeric), color = Blackout.TextDim)
+                    if (s.id == current) {
+                        IconButton(onClick = { onRename(s.id) }, modifier = Modifier.padding(start = 4.dp).size(36.dp)) {
+                            Icon(Icons.Outlined.Edit, "Name this signal", tint = Blackout.TextDim, modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
             }
         }

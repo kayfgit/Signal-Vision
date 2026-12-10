@@ -11,8 +11,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Videocam
@@ -88,6 +91,7 @@ import app.signalvision.signals.SignalKind
 import app.signalvision.signals.SignalSource
 import app.signalvision.signals.Suspicion
 import app.signalvision.signals.Trend
+import app.signalvision.signals.label
 import app.signalvision.ui.common.Notice
 import app.signalvision.ui.common.RoundButton
 import app.signalvision.ui.common.ScreenHeader
@@ -132,6 +136,8 @@ fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit) {
     val bleState by vm.bleState.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val finder by vm.finder.collectAsStateWithLifecycle()
+    var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val renaming = renamingId?.let { id -> sources.find { it.id == id } ?: finder?.source?.takeIf { it.id == id } }
 
     fun open(action: String) = context.startActivitySafely(Intent(action))
     val openAppSettings = {
@@ -149,14 +155,18 @@ fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit) {
         val finderOpen = selectedId != null && f != null
         if (finderOpen) {
             ScreenHeader(
-                title = displayName(f.source),
+                title = f.source.label,
                 subtitle = kindName(f.source),
                 leading = {
                     IconButton(onClick = { vm.select(null) }, modifier = Modifier.padding(end = 4.dp)) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to the list")
                     }
                 }
-            )
+            ) {
+                IconButton(onClick = { renamingId = f.source.id }) {
+                    Icon(Icons.Outlined.Edit, "Name this signal", tint = Blackout.TextDim)
+                }
+            }
         } else {
             ListHeader(sources, onAbout)
         }
@@ -194,11 +204,15 @@ fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit) {
                 EmptyState(scanning = wifiState == WifiScanner.State.SCANNING || bleState == BleScanner.State.SCANNING, filter)
             } else {
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
-                    items(visible, key = { it.id }) { s -> SourceRow(s) { vm.select(s.id) } }
+                    items(visible, key = { it.id }) { s ->
+                        SourceRow(s, onLongClick = { renamingId = s.id }) { vm.select(s.id) }
+                    }
                 }
             }
         }
     }
+
+    renaming?.let { s -> RenameSheet(s, onSave = { vm.rename(s.id, it) }, onDismiss = { renamingId = null }) }
 }
 
 @Composable
@@ -273,8 +287,6 @@ private fun suspicionColor(level: Suspicion) = when (level) {
     Suspicion.NONE -> Blackout.Text
 }
 
-private fun displayName(s: SignalSource) = s.name ?: if (s.kind == SignalKind.WIFI) "Hidden network" else "Unnamed device"
-
 private fun kindName(s: SignalSource) = listOfNotNull(
     if (s.kind ==
         SignalKind.WIFI
@@ -283,7 +295,9 @@ private fun kindName(s: SignalSource) = listOfNotNull(
     } else {
         "Bluetooth"
     },
-    s.vendor?.name
+    s.vendor?.name,
+    // Renamed: still say what it calls itself.
+    s.name?.takeIf { s.customName != null }
 ).joinToString(" · ")
 
 private fun band(mhz: Int?) = when (mhz) {
@@ -294,15 +308,22 @@ private fun band(mhz: Int?) = when (mhz) {
     else -> "$mhz MHz"
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun SourceRow(s: SignalSource, onClick: () -> Unit) {
+internal fun SourceRow(s: SignalSource, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val flagged = s.assessment.level != Suspicion.NONE
     val color = suspicionColor(s.assessment.level)
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .then(
+                if (onLongClick == null) {
+                    Modifier.clickable(onClick = onClick)
+                } else {
+                    Modifier.combinedClickable(onLongClickLabel = "Name this signal", onLongClick = onLongClick, onClick = onClick)
+                }
+            )
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -323,7 +344,7 @@ internal fun SourceRow(s: SignalSource, onClick: () -> Unit) {
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(displayName(s), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(s.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val (sub, subColor) = when {
                 s.connected -> "Connected" to Blackout.Green
 
