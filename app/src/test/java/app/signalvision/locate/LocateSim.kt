@@ -283,7 +283,26 @@ object Sim {
         return z xor (z ushr 31)
     }
 
-    fun spec(radio: SimRadio) = if (radio == SimRadio.BLUETOOTH) LocatorSpec.BLUETOOTH else LocatorSpec.WIFI
+    fun spec(radio: SimRadio): LocatorSpec {
+        var s = if (radio == SimRadio.BLUETOOTH) LocatorSpec.BLUETOOTH else LocatorSpec.WIFI
+        // Model settings to try, from LOCATE_SPEC="nearbyPriorM=4,shadowSd=5" (benchmarking only).
+        System.getenv("LOCATE_SPEC")?.takeIf { it.isNotBlank() }?.split(',')?.forEach { kv ->
+            val (k, v) = kv.split('=').map { it.trim() }
+            val d = v.toDouble()
+            s = when (k) {
+                "nearbyPriorM" -> s.copy(nearbyPriorM = d)
+                "shadowSd" -> s.copy(shadowSd = d)
+                "shadowCorrM" -> s.copy(shadowCorrM = d)
+                "bodyMean" -> s.copy(bodyMean = d)
+                "bodySd" -> s.copy(bodySd = d)
+                "marginM" -> s.copy(marginM = d)
+                "modelSd" -> s.copy(modelSd = d)
+                "fadingSd" -> s.copy(fadingSd = d)
+                else -> error("unknown spec $k")
+            }
+        }
+        return s
+    }
 
     /** Runs one search for [seconds]; returns a snapshot at each of [CHECKPOINTS]. */
     fun run(seed: Long, radio: SimRadio, method: Method, withCrb: Boolean = false): List<Snapshot> {
