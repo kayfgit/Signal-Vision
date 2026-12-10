@@ -9,13 +9,20 @@
 
 ---
 
-## Features (v0.10.0)
+## Look
+
+Blackout theme: true black, white as the only accent, and colour only where it means something (red for
+camera-like or destructive, amber for warnings, green for good, plus the signal-strength colours). Controls over the
+camera and the map float on translucent black. Screenshot tests render every main screen with sample data
+(`app/src/test/snapshots/images/`), so changes to the look show up in review.
+
+## Features (v0.11.0)
 
 The app has five tabs.
 
 - **Signals** (home): Wi-Fi networks and Bluetooth devices around you, strongest first.
-  - Filters: all, Wi-Fi, Bluetooth, camera-like. Shows vendor, address ("private address" when randomised), band,
-    signal bars, and marks the network you're connected to.
+  - Filters: All, Wi-Fi, Bluetooth, Cameras. Each row shows one detail (connected, camera-like, vendor or band) and
+    signal bars; camera-like signals get a red or amber camera icon.
   - Flags signals from camera makers (by MAC prefix or Bluetooth company ID) and camera-like names
     (setup networks such as `Tapo_Cam_…`, `IPC365-…`, `EZVIZ_…`, `GW_AP_…`).
   - Tap a signal for the hot/cold finder: gauge, ticks that speed up as you get closer, warmer/colder, rough distance.
@@ -29,7 +36,7 @@ The app has five tabs.
   where it is, so the glow is *predicted* by a radio model fitted to your readings, which also lets it point to
   sources across the room or behind a wall. Works best with your own Wi-Fi network or a Bluetooth device,
   which update often.
-  - **Layers** (button at the top): switch each on or off. *Signal on surfaces* (the glow above), *Readings* (an orb
+  - **Layers** (button at the top): switch each on or off. *Signal glow* (the glow above), *Readings* (an orb
     where each reading was taken), *Mapped cameras* (OSM cameras and yours as coloured diamonds with type and distance,
     up to 150 m), *Logged signals* (estimated spots from the map's signal log), *IR lights* (the IR/Lens detector run on
     the AR camera picture) and *Cell signal* (mobile network type, operator, dBm and nearby cells).
@@ -38,8 +45,9 @@ The app has five tabs.
 - **Map**: MapLibre with free [OpenFreeMap](https://openfreemap.org) vector tiles (no API key), with a layer of
   cameras mapped on OpenStreetMap (`man_made=surveillance`, `highway=speed_camera`), loaded for the visible area once you
   zoom in. Data from [QLever](https://qlever.dev/osm-planet), with the public Overpass API servers as a backup.
-  Kinds colour-coded and filterable, view cones, details card, nearest list, location puck, offline cache.
-  - **Signal recording** (red button, also in the Signals header): logs the signals it hears with your GPS position
+  Kinds colour-coded and filterable, view cones, details card, nearest list (tap the camera count at the top),
+  location puck, offline cache. Layers also has *Reload area* and *Clear cache*.
+  - **Signal recording** (red dot button, also in the Signals header): logs the signals it hears with your GPS position
     while you walk, also with the screen off (a notification shows it's running and has a Stop button). Stored in
     a database on the phone only.
   - **Signal log**: every recorded signal with its number of readings; pick one to see where you measured it as
@@ -87,6 +95,7 @@ Requirements: JDK 21, Android SDK with `platforms;android-37.2` (Gradle download
 echo "sdk.dir=/path/to/android-sdk" > local.properties
 ./gradlew :app:assembleRelease        # -> app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:testDebugUnitTest      # unit tests
+./gradlew :app:verifyPaparazziDebug   # unit tests + screenshot tests (recordPaparazziDebug re-records them)
 ./gradlew :app:lintRelease            # Android Lint
 ./gradlew spotlessApply               # format (ktlint); spotlessCheck verifies
 ```

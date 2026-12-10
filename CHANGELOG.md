@@ -4,6 +4,46 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-10
+
+**TL;DR**
+- New all-black ("blackout") look: true black screens, white as the only accent, and colour only where it means something (red = camera-like, amber = warning, green = good).
+- Far less text everywhere: long explanations became one short line or were removed, and labels are short and in normal case instead of shouty capitals.
+- Cleaner screens: big titles, simple tabs, quiet lists, an icons-only tab bar, and floating see-through controls on the map, AR view and scanner.
+- Nothing about how the app works changed. Screenshot tests now catch accidental changes to the look.
+
+### Changed
+- Theme: new `Blackout` palette replaces the neon one (`Neon`, `HudTitle` and the monospace capitals are gone).
+  Material colours are white-on-black, so default buttons, switches and fields match. Shared pieces in
+  `ui/common/Components.kt`: screen header, text tabs, round glass buttons, white pill button, one-line notice,
+  switch row, bottom sheet.
+- Signals: big "Signals" title with "N nearby · N camera-like"; text tabs (All, Wi-Fi, Bluetooth, Cameras); flat rows
+  with one detail line; camera-like signals show a red/amber camera icon. Banners are one short line. Finder: thin
+  ring gauge with a big number, one-word trend (Warmer, Colder, Steady), round vibration/sound toggles, tips removed.
+- Map: the status is a small pill at the top (tap it for the nearest cameras, or to retry). Fewer floating buttons:
+  layers, log, add camera, record, my location. Refresh moved to Layers › Reload area. Camera and signal cards are
+  shorter; operator, zone, mount, maker and tags are under "More". The map's About button was removed (it's on Signals).
+- Map colours: camera kinds use calmer colours and shorter names (Fixed, Dome, Panning, Plate reader, Speed camera,
+  Guard post); clusters and the location puck are white; logged signals are pink.
+- AR view: signal picker pill with layers and start-over buttons; status and cell chips; the legend is one short hint
+  with a thin strength bar. Labels in the camera view are plain text with a shadow. Layer sheet is just switches.
+  Surface dot colours follow the new palette.
+- IR / Lens: status pill at the top; mode and sensitivity as text tabs in one glass panel with a one-line tip.
+- Extras: big title, text tabs, cards with a title and one line each instead of paragraphs.
+- About: three short sections (listens only, stays on your phone, data and attribution).
+- Launcher icon and window background are white on black.
+- Version 0.11.0 (versionCode 13).
+
+### Added
+- Screenshot tests (Paparazzi) for Signals, the finder, the map with a camera and a signal card, AR, IR / Lens and
+  Extras, with sample data. CI compares them on every push (`verifyPaparazziDebug`) and uploads the differences if
+  they fail.
+
+### Known issues
+- Not tested on a phone yet. The map's own tiles, bottom sheets and dialogs can't be rendered in the screenshot tests.
+- Running the Paparazzi tests and `assembleRelease` in one Gradle command fails to store the configuration cache
+  (`produceReleaseComposeMapping`); run them as separate commands, as CI does.
+
 ## [0.10.0] - 2026-12-09
 
 **TL;DR**

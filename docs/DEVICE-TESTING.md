@@ -87,7 +87,7 @@ Best done outside, walking around a block, or around your home with your own rou
 
 | # | Test | Expected |
 | --- | --- | --- |
-| R1 | Map tab, tap the red record button | Asks for location / nearby devices / notifications if needed, then a "REC 00:00" banner appears and a "Recording signals" notification |
+| R1 | Map tab, tap the red-dot record button | Asks for location / nearby devices / notifications if needed, then a "● 00:00" pill appears and a "Recording signals" notification |
 | R2 | Stand still for 30 s | Banner says WAITING FOR GPS until there's an accurate fix, then counts readings slowly |
 | R3 | Walk for 5 minutes, screen on | Readings and signals go up steadily |
 | R4 | Lock the phone and keep walking 5 minutes | Notification keeps counting (mostly Wi-Fi with the screen off: Android pauses Bluetooth scans) |
@@ -96,7 +96,7 @@ Best done outside, walking around a block, or around your home with your own rou
 | R7 | Pick your router (or a signal you walked around) | Map flies there; coloured spots along your path, greener/yellower near it; a pin with a circle, or a dashed area with a tip |
 | R8 | Compare the pin with where it really is | Note the distance. Expect within ~10–20 m with a walk around it; worse along a single street |
 | R9 | "Show estimated locations" switch | Pins with names for every signal with enough readings; tap one to open its card |
-| R10 | Delete one signal, then "Delete the whole log" | It disappears; then the list is empty |
+| R10 | Delete one signal (bin icon), then "Delete all" | It disappears; then the list is empty |
 | R11 | Signals tab header | Red record button there starts/stops the same recording |
 | R12 | Record with the Signals tab open, finder on a Wi-Fi network | Finder still works (scanners are shared) |
 
@@ -123,7 +123,7 @@ Outside near a mapped camera (or one you added in 0.7.0) works best.
 | # | Test | Expected |
 | --- | --- | --- |
 | L1 | AR tab, layers button (top bar) | "SHOW IN AR" sheet with six switches; surfaces, cameras, logged signals and cell on by default |
-| L2 | Turn "Signal on surfaces" off | Dots and legend disappear; turning it back on starts collecting dots again |
+| L2 | Turn "Signal glow" off | Dots and legend disappear; turning it back on starts collecting dots again |
 | L3 | Readings on | Orbs where readings were taken (same as the old bubble button) |
 | L4 | Cameras on, stand still a few seconds, then pan around | Status chip goes from "waiting for GPS" to "line up the compass" to "N cameras within 150 m"; diamonds with the camera type and distance appear |
 | L5 | Face a camera you can see | Its diamond is roughly over it. Note how far off (degrees left/right, metres) |
@@ -152,6 +152,9 @@ Outside near a mapped camera (or one you added in 0.7.0) works best.
 
 - Back from AR, Map or IR/Lens returns to Signals; back on Signals leaves the app (or closes the finder first).
 - No black text anywhere on the dark background (was a bug before 0.4.0).
+- Blackout look (0.11.0): pure black backgrounds, tab bar with icons only, nothing cut off or overlapping on your
+  screen size, text readable in sunlight, map buttons and AR/IR controls readable over bright scenes.
+- The launcher icon is white on black.
 
 ## What to send back
 
