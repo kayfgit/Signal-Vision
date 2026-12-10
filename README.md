@@ -16,7 +16,7 @@ camera-like or destructive, amber for warnings, green for good, plus the signal-
 camera and the map float on translucent black. Screenshot tests render every main screen with sample data
 (`app/src/test/snapshots/images/`), so changes to the look show up in review.
 
-## Features (v0.12.0)
+## Features (v0.13.0)
 
 The app has five tabs.
 
@@ -26,6 +26,9 @@ The app has five tabs.
   - Flags signals from camera makers (by MAC prefix or Bluetooth company ID) and camera-like names
     (setup networks such as `Tapo_Cam_…`, `IPC365-…`, `EZVIZ_…`, `GW_AP_…`).
   - Tap a signal for the hot/cold finder: gauge, ticks that speed up as you get closer, warmer/colder, rough distance.
+  - Name signals ("My watch") from the pencil in the finder or by long-pressing a row; names are saved on the phone and
+    show everywhere, including Locate and the signal log. Devices with a private address may change it, and the name
+    won't follow.
   - Only sees devices that broadcast their own network or Bluetooth signal; Wi-Fi is limited to ~4 scans per 2 minutes
     by Android (Developer options › "Wi-Fi scan throttling" off makes it faster). The connected network is read every second.
 - **Locate** (ARCore, the second tab): pick a signal and the app points to it with a big arrow, a confidence wedge
@@ -127,6 +130,7 @@ To refresh the camera vendor list, follow the instructions at the top of `tools/
 | Signal smoothing, history, expiry; hot/cold maths | `signals/SignalStore.kt`, `signals/Finder.kt` |
 | Wi-Fi and Bluetooth LE scanning (Android) | `data/WifiScanner.kt`, `data/BleScanner.kt` |
 | Signal scan screen and finder | `ui/signals/SignalsViewModel.kt`, `ui/signals/SignalsScreen.kt` |
+| Names you give signals: tidying, labels, the rename sheet | `signals/SignalNames.kt`, `ui/signals/RenameSheet.kt` |
 | One set of scanners shared by the screens and the recorder | `signals/SignalHub.kt` |
 | Which readings to log, GPS → local metres, 4 m heat cells, outdoor source estimate | `log/SampleGate.kt`, `log/SampleRecorder.kt`, `log/LocalFrame.kt`, `log/SourceLocator.kt` |
 | Signal log database (Room) and the recording service | `log/SignalLogDb.kt`, `log/RecorderService.kt` |
@@ -155,6 +159,7 @@ Gradle 9.9 / AGP 9.5. Native Kotlin was chosen because later steps need low-leve
 - Recording is off until you start it. The signal log (signal addresses and names, strength, GPS position, time)
   is stored in a database on the phone only, excluded from backups, and can be deleted from the map's signal log.
 - Cameras you add stay on the phone (same database) unless you export them or add them to OpenStreetMap yourself.
+- Names you give signals stay on the phone (same database, excluded from backups).
 - The AR cell layer reads the signal strength the phone's modem already reports, in memory only.
 - Extras › Ultrasound analyses microphone audio in memory, about 85 ms at a time, and never records or sends it.
   The microphone is only on while that section is open. The SDR only receives.

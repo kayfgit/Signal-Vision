@@ -60,6 +60,12 @@ The app opens on the **SIGNALS** tab. Allow location and "Nearby devices".
 | S8 | Turn the tracked device off | After ~8 s (Bluetooth) the finder says SIGNAL LOST |
 | S9 | Leave the screen, and lock the phone while on it | Scanning stops (battery); it resumes when you come back |
 | S10 | Sound toggle in the finder | Beeps follow the ticks |
+| S11 | **Name a signal**: open an "Unnamed device" in the finder, tap the pencil, type "My watch", Save | Header shows "My watch"; the list row too |
+| S12 | Long-press another row, rename it; then reopen it and tap "Remove name" | Name shows, then the original name comes back |
+| S13 | Close the app fully and reopen | Names are still there (for devices that kept their address) |
+| S14 | Rename a device the sheet says uses a private address, wait 15–20 minutes | It may reappear as a new unnamed row: expected, the device changed its address |
+| S15 | Locate tab › target bar › pencil next to the current signal | Same rename sheet; the target bar shows the new name |
+| S16 | Map tab, zoom in on an area with mapped cameras | Dots are coloured by type (blue fixed, purple dome, red PTZ, yellow ALPR, orange speed, green guard, grey unknown), not black |
 
 ## Locate checklist
 

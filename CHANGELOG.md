@@ -4,6 +4,35 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.13.0] - 2026-12-10
+
+**TL;DR**
+- Cameras on the map now show in their colours (blue, purple, red, yellow…). Since the first version every camera was drawn
+  black, because the colour rule had its parts in the wrong order and the map threw it away.
+- You can name signals. Find an "Unnamed device", work out it's your watch, and call it "My watch". The name is
+  saved on the phone and shows in the list, the finder, Locate and the signal log.
+- Some Bluetooth devices change their address every few minutes for privacy, so a name can't follow them for long.
+  The rename screen warns you when that's the case.
+
+### Fixed
+- Map camera dots, glows and view cones were all black. `CameraMapController.kindColor()` spread bare expressions
+  into `match()`, which picked the all-expressions overload and left the fallback colour where a camera type
+  should be; MapLibre rejected the expression and used its default black. Now built from `stop()` pairs by a
+  tested `kindMatch()` helper (`KindMatchTest`, which failed before the fix).
+
+### Added
+- Names for signals (`signals/SignalNames.kt`, `ui/signals/RenameSheet.kt`):
+  - Rename from the pencil in the finder header, by long-pressing a row in the list, or from the pencil next to
+    the current target in Locate's signal picker.
+  - Your name replaces the broadcast one everywhere; the finder's subtitle and the rename sheet still say what the
+    device calls itself.
+  - Saving blank text, or the device's own name, removes yours. Names are tidied (one line, spaces collapsed,
+    40 characters, emoji never cut in half).
+  - Devices with a private address get a note that the name may not stay with them.
+- Database version 3 with a `signal_names` table (automatic upgrade; your log and cameras are kept). Names are kept
+  when you clear the signal log. The signal log's list and the map's signal pins use your names too.
+- 13 unit tests (name tidying, applying names, labels, the rename sheet's detail line, the map colour rule).
+
 ## [0.12.0] - 2026-12-10
 
 **TL;DR**
