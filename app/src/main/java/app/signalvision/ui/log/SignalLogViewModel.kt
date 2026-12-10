@@ -28,6 +28,15 @@ import kotlinx.coroutines.withContext
 /** A logged signal with its estimated location, for the map's "estimated sources" layer. */
 data class EstimatedSource(val summary: SourceSummary, val estimate: SourceEstimate)
 
+/**
+ * The signals the map's "show all" layer draws, from the log's list, strongest evidence first. Signals that
+ * couldn't be pinned down (recorded without walking around them) still show, as a rough dashed area.
+ */
+internal suspend fun layerEstimates(list: List<SourceSummary>, locate: suspend (String) -> SourceEstimate?): List<EstimatedSource> =
+    list.filter { it.samples >= SignalLogViewModel.MIN_SAMPLES_FOR_LAYER }
+        .take(SignalLogViewModel.MAX_ESTIMATES)
+        .mapNotNull { s -> locate(s.id)?.let { EstimatedSource(s, it) } }
+
 /** The signal log on the map: what's been recorded, and where each signal probably comes from. */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class SignalLogViewModel(app: Application) : AndroidViewModel(app) {
@@ -46,7 +55,8 @@ class SignalLogViewModel(app: Application) : AndroidViewModel(app) {
     private val _selectedId = MutableStateFlow<String?>(null)
     val selectedId: StateFlow<String?> = _selectedId.asStateFlow()
 
-    private val _showAll = MutableStateFlow(false)
+    /** On by default: recording and then finding an empty map reads as "it didn't work". */
+    private val _showAll = MutableStateFlow(true)
     val showAll: StateFlow<Boolean> = _showAll.asStateFlow()
 
     /** The selected signal's heat cells and location estimate; refreshed as new readings come in. */
@@ -63,19 +73,15 @@ class SignalLogViewModel(app: Application) : AndroidViewModel(app) {
         if (on || ar) list else emptyList()
     }
         .debounce(3_000) // the log updates every 5 s while recording; no need to redo 80 fits more often
-        .mapLatest { list ->
-            list.filter { it.samples >= MIN_SAMPLES_FOR_LAYER }
-                .take(MAX_ESTIMATES)
-                .mapNotNull { s -> locate(s.id)?.takeIf { it.lat != null }?.let { EstimatedSource(s, it) } }
-        }
+        .mapLatest { list -> layerEstimates(list) { locate(it) } }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** Estimated locations of every logged signal with enough readings (when the map layer is on). */
+    /** Locations of every logged signal with enough readings, exact or rough (when the map layer is on). */
     val estimates: StateFlow<List<EstimatedSource>> = combine(located, _showAll) { list, on -> if (on) list else emptyList() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** The same estimates for the AR view's "logged signals" layer (while [setArPinsWanted] is on). */
+    /** The same for the AR view's "logged signals" layer (while [setArPinsWanted] is on; it skips rough ones). */
     val arPins: StateFlow<List<EstimatedSource>> = combine(located, arPinsWanted) { list, on -> if (on) list else emptyList() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
