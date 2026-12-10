@@ -40,7 +40,7 @@ import app.signalvision.ui.theme.Blackout
 /** The app's sections. Signals is home: the app is about signals, cameras are one kind of signal source. */
 enum class Tab(val label: String, val icon: ImageVector) {
     SIGNALS("Signals", Icons.Outlined.Sensors),
-    AR("AR view", Icons.Outlined.ViewInAr),
+    AR("Locate", Icons.Outlined.ViewInAr),
     MAP("Map", Icons.Outlined.Map),
     OPTICAL("IR / Lens", Icons.Outlined.CenterFocusWeak),
     EXTRAS("Extras", Icons.Outlined.GraphicEq)

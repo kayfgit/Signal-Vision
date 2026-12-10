@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.opengl.GLSurfaceView
+import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -61,6 +62,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,6 +95,7 @@ import app.signalvision.data.CameraKind
 import app.signalvision.data.Compass
 import app.signalvision.data.Geo
 import app.signalvision.data.LocationTracker
+import app.signalvision.data.RttRanger
 import app.signalvision.signals.CellMonitor
 import app.signalvision.signals.CellReading
 import app.signalvision.signals.Cells
@@ -102,9 +105,13 @@ import app.signalvision.signals.SignalSource
 import app.signalvision.ui.MapViewModel
 import app.signalvision.ui.common.PrimaryButton
 import app.signalvision.ui.common.RoundButton
+import app.signalvision.ui.common.Segmented
 import app.signalvision.ui.common.Sheet
 import app.signalvision.ui.common.SwitchRow
 import app.signalvision.ui.common.glass
+import app.signalvision.ui.locate.ArMode
+import app.signalvision.ui.locate.LocateOverlay
+import app.signalvision.ui.locate.LocateState
 import app.signalvision.ui.log.EstimatedSource
 import app.signalvision.ui.log.SignalLogViewModel
 import app.signalvision.ui.log.logLabel
@@ -195,12 +202,19 @@ fun ArScreen(signals: SignalsViewModel, map: MapViewModel, log: SignalLogViewMod
         hasCamera = granted(Manifest.permission.CAMERA)
     }
     LaunchedEffect(Unit) {
-        val missing = (arrayOf(Manifest.permission.CAMERA) + scanPermissions).filterNot(::granted)
+        val missing = (arrayOf(Manifest.permission.CAMERA) + scanPermissions + rttPermissions).filterNot(::granted)
         if (missing.isNotEmpty()) launcher.launch(missing.toTypedArray())
     }
 
     val state = remember { ArState(signals::latest) }
-    val renderer = remember { ArRenderer({ ContextCompat.getDisplayOrDefault(context) }, state, state::onFrame) }
+    val locate = remember { LocateState(signals::latest, RttRanger(context)) }
+    val renderer = remember {
+        ArRenderer({ ContextCompat.getDisplayOrDefault(context) }, state) { f ->
+            state.onFrame(f)
+            locate.onFrame(f)
+        }
+    }
+    var mode by rememberSaveable { mutableStateOf(ArMode.LOCATE) }
     val glView = remember {
         GLSurfaceView(context).apply {
             preserveEGLContextOnPause = true
@@ -235,6 +249,7 @@ fun ArScreen(signals: SignalsViewModel, map: MapViewModel, log: SignalLogViewMod
             try {
                 s.resume()
                 state.resetWorld()
+                locate.reset()
                 renderer.ir.reset()
                 renderer.clearSurfaces()
                 renderer.session = s
@@ -257,6 +272,7 @@ fun ArScreen(signals: SignalsViewModel, map: MapViewModel, log: SignalLogViewMod
             renderer.session = null
             session?.close()
             state.close()
+            locate.close()
             renderer.ir.close()
         }
     }
@@ -271,6 +287,13 @@ fun ArScreen(signals: SignalsViewModel, map: MapViewModel, log: SignalLogViewMod
         }
     }
     val target = sources.find { it.id == targetId }
+    LaunchedEffect(targetId, target != null) {
+        if (targetId == null) {
+            locate.setTarget(null)
+        } else if (target != null) {
+            locate.setTarget(target)
+        }
+    }
     var picking by remember { mutableStateOf(false) }
     val layers by state.layers.collectAsStateWithLifecycle()
     var showLayers by remember { mutableStateOf(false) }
@@ -289,7 +312,12 @@ fun ArScreen(signals: SignalsViewModel, map: MapViewModel, log: SignalLogViewMod
 
             else -> {
                 AndroidView(factory = { glView }, modifier = Modifier.fillMaxSize())
-                ArOverlayLayer(state)
+                if (mode == ArMode.AR) {
+                    ArOverlayLayer(state)
+                } else {
+                    val ui by locate.ui.collectAsStateWithLifecycle()
+                    LocateOverlay(ui)
+                }
             }
         }
 
@@ -306,19 +334,26 @@ fun ArScreen(signals: SignalsViewModel, map: MapViewModel, log: SignalLogViewMod
                 targetId != null,
                 onPick = { picking = true },
                 onLayers = { showLayers = true },
-                onClear = state::clear
+                onClear = {
+                    state.clear()
+                    locate.reset()
+                }
             )
-            if (hasCamera && error == null) StatusChips(state, cells)
+            if (hasCamera && error == null && mode == ArMode.AR) StatusChips(state, cells)
         }
 
-        if (hasCamera && error == null && ArLayer.SURFACES in layers) {
-            val overlay by state.overlay.collectAsStateWithLifecycle()
-            Legend(
+        if (hasCamera && error == null) {
+            Column(
                 Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(14.dp),
-                overlay,
-                target,
-                depthOn
-            )
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (mode == ArMode.AR && ArLayer.SURFACES in layers) {
+                    val overlay by state.overlay.collectAsStateWithLifecycle()
+                    Legend(Modifier, overlay, target, depthOn)
+                }
+                Segmented(ArMode.entries, mode, { it.label }, { mode = it }, Modifier.width(220.dp))
+            }
         }
     }
 
@@ -378,6 +413,10 @@ internal fun TargetBar(target: SignalSource?, hasTarget: Boolean, onPick: () -> 
         RoundButton(Icons.Outlined.RestartAlt, "Start over: forget the readings", onClear)
     }
 }
+
+/** Wi-Fi round-trip-time ranging needs the nearby-devices permission from Android 13. */
+private val rttPermissions: Array<String> =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES) else emptyArray()
 
 private fun label(s: SignalSource) = s.name ?: if (s.kind == SignalKind.WIFI) "Hidden network" else "Unnamed device"
 
