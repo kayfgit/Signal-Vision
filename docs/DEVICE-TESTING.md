@@ -105,8 +105,8 @@ Tap the second tab, then **AR view** at the bottom. The first time, Android may 
 | A1 | Open the tab | Camera image fills the screen; the top bar shows your connected Wi-Fi network as the signal (or "TAP TO PICK A SIGNAL") |
 | A2 | Hold still, then move slowly | "Move the phone slowly…" hint disappears once tracking starts |
 | A3 | Pick your router, look around before doing anything | The picture is black and white, nothing coloured yet; the card says *Turn slowly on the spot* |
-| A4 | Turn slowly on the spot once | A wide, faint green area appears on the side of the room where the router is |
-| A5 | Follow the card (step aside, turn again, walk toward the colour) | The coloured area shrinks onto the router, yellow at the most likely spot; rings mark it |
+| A4 | Turn slowly on the spot once | Still mostly black and white, the card says *The colour appears once it's narrowed down*; at most a faint tint on the router's side |
+| A5 | Follow the card (step aside, turn again, walk toward the marker/colour) | Colour appears once it's narrowed down: a small area on the router, yellow at the most likely spot; the marker sits on it. Note roughly how big the coloured area is and how long it took to show |
 | A6 | Point the camera at the router, then have someone stand in front of it (or look from behind a wall/door frame) | Phones with depth: the person or wall stays grey, the router's colour shows around them. Phones without depth: the card says walls won't hide the colour |
 | A7 | Compare the yellow spot with where the router really is | Note how far off it is (expect about a metre after a minute of following the card) |
 | A8 | Layers › Readings | Shows/hides the floating reading orbs where each reading was taken |
@@ -220,7 +220,21 @@ Outside near a mapped camera (or one you added in 0.7.0) works best.
 | Glow colours, black-and-white level, pulse | the shader in `ui/ar/BackgroundRenderer.kt` |
 | Step detection (bounce threshold, minimum time between steps) and step length | `locate/StepCounter.kt` |
 
+## Map zoomed out checklist
+
+| # | Test | Expected |
+| --- | --- | --- |
+| M1 | Zoom all the way out | Numbered bubbles over the countries with mapped cameras; the pill at the top says *About N cameras · zoom in* |
+| M2 | Zoom to a whole country with up to ~40 000 cameras (Brazil: ~16 000) | *Loading cameras* for a few seconds, then the bubbles turn into the usual clusters and the pill shows the count |
+| M3 | Tap a bubble | The map zooms in on it |
+| M4 | Zoom into a city | Single cameras with their colours; view cones close in; tapping one shows full details (operator etc.) |
+| M5 | Airplane mode, reopen the map, zoom out | Counts and cameras seen before still show |
+| M6 | Pan around a whole country quickly | The map stays smooth; note any stutter with the phone model |
+
 ## Known risks to watch for
+
+- **Map, zoomed out**: tens of thousands of points are fine on recent phones; an older phone may stutter for a moment
+  while a whole country loads. The overview only comes from QLever; if it's down, zoomed-out views say *Zoom in*.
 
 - **AR glow**: if the colour looks shifted from the real objects (above or beside them), the depth-to-room conversion
   doesn't match this phone's camera. Send a screenshot with the phone model.

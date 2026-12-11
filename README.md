@@ -60,8 +60,10 @@ The app has five tabs.
   - Cameras and logged signals are placed with GPS and the compass: they line up better after moving around a bit,
     and can be several metres or a few degrees off.
 - **Map**: MapLibre with free [OpenFreeMap](https://openfreemap.org) vector tiles (no API key), with a layer of
-  cameras mapped on OpenStreetMap (`man_made=surveillance`, `highway=speed_camera`), loaded for the visible area once you
-  zoom in. Data from [QLever](https://qlever.dev/osm-planet), with the public Overpass API servers as a backup.
+  cameras mapped on OpenStreetMap (`man_made=surveillance`, `highway=speed_camera`). Zoomed out, numbered bubbles show
+  how many cameras each area has, worldwide; where the view holds up to 40 000 cameras (a whole country like Brazil,
+  or all of South America) every one of them loads in a couple of seconds, and full details load as you zoom in.
+  Data from [QLever](https://qlever.dev/osm-planet), with the public Overpass API servers as a backup close in.
   Kinds colour-coded and filterable, view cones, details card, nearest list (tap the camera count at the top),
   location puck, offline cache. Layers also has *Reload area* and *Clear cache*.
   - **Signal recording** (red dot button, also in the Signals header): logs the signals it hears with your GPS position
@@ -129,7 +131,8 @@ To refresh the camera vendor list, follow the instructions at the top of `tools/
 | Trying data sources in turn, pausing failing ones, error messages | `data/CameraFetcher.kt` |
 | QLever SPARQL query and parsing (first source) | `data/QLeverEndpoint.kt` |
 | Overpass query and parsing (backup sources) | `data/OverpassEndpoint.kt` |
-| Grid-cell cache (0.02° cells, 7-day refresh, JSON file on device) | `data/CameraRepository.kt` |
+| Grid-cell cache (0.02° cells, 7-day refresh, JSON file on device); zoomed-out overview (1° squares) | `data/CameraRepository.kt` |
+| World camera counts (0.5° squares) and the overview's source interface | `data/CameraOverview.kt` |
 | Location (plain `LocationManager`, no Play Services) | `data/LocationTracker.kt` |
 | Map layers: clusters, glow points, cones, selection, location puck | `ui/map/CameraMapController.kt` |
 | Screen state, scan debouncing, settings | `ui/MapViewModel.kt` |

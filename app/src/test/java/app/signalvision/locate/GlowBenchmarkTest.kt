@@ -138,7 +138,7 @@ class GlowBenchmarkTest {
             "50/90 (0.16.0)" to HeatStyle(sureAreaM2 = Double.POSITIVE_INFINITY),
             "30/70" to HeatStyle(brightMass = 0.3, edgeMass = 0.7, sureAreaM2 = Double.POSITIVE_INFINITY),
             "50/90, fade past 4 m²" to HeatStyle(sureAreaM2 = 4.0, unsureDim = 0.0),
-            "50/90, fade past 8 m² (0.16.1)" to HeatStyle(),
+            "50/90, fade past 8 m² (0.17.0)" to HeatStyle(),
             "40/80, fade past 4 m²" to HeatStyle(brightMass = 0.4, edgeMass = 0.8, sureAreaM2 = 4.0, unsureDim = 0.0),
             "30/70, fade past 4 m²" to HeatStyle(brightMass = 0.3, edgeMass = 0.7, sureAreaM2 = 4.0, unsureDim = 0.0)
         )

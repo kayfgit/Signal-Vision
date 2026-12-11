@@ -167,6 +167,41 @@ and a phone without depth (the pillar can't hide it).
 It replaces the surface dots of 0.5–0.15, which coloured mapped points by a separate, simpler fit; the glow now
 always agrees with Locate's arrow.
 
+## Tuning the glow (0.17.0)
+
+The first phone test of 0.16.0 found the glow close to the source (an iPad on a sofa) but often far too big, at
+times over most of the room, and the marker sometimes pointing the wrong way. `GlowBenchmarkTest` measures what the
+glow shows in the simulated searches (100 per radio; full tables in [glow-benchmark.md](glow-benchmark.md)):
+
+| Bluetooth, after 30 s | 0.16.0 | 0.17.0 |
+| --- | --- | --- |
+| Floor clearly in colour (median) | 33 m² | 0.6 m² |
+| Colour in the wrong place, source not coloured | 16% | 11% |
+| Marker distance to the source (median) | 1.9 m | 1.5 m |
+
+| Wi-Fi (connected), after 60 s | 0.16.0 | 0.17.0 |
+| --- | --- | --- |
+| Floor clearly in colour (median) | 72 m² | 0 m² (not sure yet) |
+| Colour in the wrong place, source not coloured | 41% | 12% |
+| Marker distance to the source (median) | 3.6 m | 2.3 m |
+| Marker direction error (median) | 103° | 56° |
+
+What changed:
+
+- **The glow fades until it narrows down.** If the most likely half of the probability covers more than 8 m², the
+  whole glow is faded in proportion (`HeatStyle.sureAreaM2`, `Heat.sure`): a 30 m² half shows at about a quarter
+  strength (a light tint), a 100 m² cloud at under a tenth (barely visible). Early on the picture stays black and white and the card says
+  *The colour appears once it's narrowed down*. Tried and rejected: a tighter 30%/70% region without fading halved
+  the coloured area but made colour in the wrong place more common (16% → 26% for Bluetooth at 30 s), because the
+  truth is outside a smaller region more often.
+- **The marker sits on the most likely spot** (`LocateEstimate.marker`, the peak of the map) instead of the
+  per-axis median, which can land between two likely spots on empty floor. The guide's arrow is unchanged (it has its
+  own bearing estimate).
+
+What it costs: the colour shows up later. For Bluetooth, colour is on screen in 21% of searches after 15 s (was
+100%, mostly as a big cloud), 53% after 30 s and 87% after 90 s. Wi-Fi with RTT is unchanged: its early mistakes
+are small, confident arcs (a distance ring), which fading by size can't catch.
+
 ## Where the floor is
 
 **The estimator is at the floor for its readings.**

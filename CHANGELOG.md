@@ -4,6 +4,48 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.17.0] - 2026-12-11
+
+**TL;DR**
+- The AR glow no longer floods the room. It stays black and white until the app has narrowed the source down to a
+  small area, then colours just that area, and the card says when the colour is still coming. In tests the
+  coloured area at 30 seconds went from about 33 m² to under 1 m², and colour in the wrong place got rarer.
+- The marker now sits on the single most likely spot. Before, it could sit between two likely spots and point the
+  wrong way. For Wi-Fi after a minute, its direction was off by about 103° before and about 56° now.
+- The map now works zoomed out. Numbered bubbles show how many cameras every area of the world has, and a whole
+  country loads at once (all of Brazil's ~16 000 cameras in about 2 seconds), so you no longer have to scan it a few
+  streets at a time.
+- The trade-off: the glow appears later in a search (for Bluetooth, in about half the searches after 30 s), because it
+  waits until it's reasonably sure.
+
+### Added
+- `GlowBenchmarkTest`: what the glow shows across the simulated searches: coloured area, how often the source is
+  coloured, colour in the wrong place, marker error. Results in `docs/glow-benchmark.md` and `docs/LOCATING.md`.
+- `HeatStyle` (how probability turns into glow), `Heat.sure`, `Heat.peakX/peakZ` and `LocateEstimate.marker`.
+- `data/CameraOverview.kt`: world camera counts in 0.5° squares (`CountGrid`) and the `OverviewSource` interface;
+  `QLeverEndpoint` serves both, as tab-separated values (one ~40 KB request for the world's counts; one row per camera
+  for an area, with only the tags the map draws).
+- `CameraRepository.ensureOverview`: below the detail zoom, loads every camera of the view in 1° squares when the
+  counts say there are at most 40 000 of them, skips empty squares (sea) without a request, keeps it all on the
+  device (`camera_overview.json`), and leaves QLever alone for a minute after a failure.
+- The map draws count squares as numbered bubbles that merge with the camera clusters (clusters add up "n").
+  The pill says *About N cameras · zoom in* where there are too many to load.
+- 22 tests (glow fading and marker, card text, overview loading, QLever's TSV, cluster maths, the glow benchmark) and 1 screenshot.
+
+### Changed
+- The glow fades in proportion once the most likely half of the probability covers more than 8 m², and the AR
+  card says *The colour appears once it's narrowed down* / *Walk toward the marker* while it's faint.
+- The AR marker and the no-depth glow distance use `LocateEstimate.marker` instead of the median position.
+- View cones are built only for the cameras around what's on screen, close in.
+- `HeatTest`: `anUnsureEstimateLightsAWideDimArea` became `anUnsureEstimateColoursNothingYet` (it described the
+  behaviour this release removes), and `theLocatorsMapPointsAtTheSource` now compares against the brightest square
+  instead of a fixed level (that estimate is now faded a little).
+
+### Known limits
+- Wi-Fi RTT's early mistakes are small arcs of a distance ring, which fading by size can't catch.
+- The zoomed-out overview comes only from QLever. Count bubbles don't follow the kind filters (they don't know the
+  kinds).
+
 ## [0.16.0] - 2026-12-11
 
 **TL;DR**
