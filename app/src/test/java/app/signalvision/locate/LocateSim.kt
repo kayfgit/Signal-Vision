@@ -181,8 +181,52 @@ enum class SimRadio(val label: String) {
     WIFI_RTT("Wi-Fi with RTT")
 }
 
+/** How the phone knows where it is: the camera (ARCore) or the motion sensors and counted steps. */
+enum class Tracking(val label: String) {
+    AR("Camera (AR)"),
+    MOTION("Motion sensors only")
+}
+
+/**
+ * Counted steps and the rotation sensor, as the camera-free Locate uses them: each person's steps are
+ * a bit longer or shorter than assumed (±12%), each step's direction wobbles (±5°), and the heading
+ * slowly drifts (about 3° a minute, random walk on top). Has its own random numbers, so runs with the
+ * camera are exactly as before.
+ */
+class MotionModel(seed: Long, startX: Double, startZ: Double) {
+    private val rnd = Random(Sim.mix(seed * 17 + 3))
+    private val scale = 1 + rnd.nextGaussian() * 0.12
+    private val driftPerSec = rnd.nextGaussian() * 3.0 / 60 * PI / 180
+    var bias = 0.0
+        private set
+    var x = startX
+        private set
+    var z = startZ
+        private set
+    private var walked = 0.0
+
+    fun tick(dt: Double) {
+        bias += driftPerSec * dt + rnd.nextGaussian() * sqrt(dt) * 0.002
+    }
+
+    /** The person moved [distance] metres while facing [yaw] (true). */
+    fun moved(distance: Double, yaw: Double) {
+        walked += distance
+        while (walked >= STEP) {
+            walked -= STEP
+            val dir = yaw + bias + rnd.nextGaussian() * 5 * PI / 180
+            x += cos(dir) * STEP * scale
+            z += sin(dir) * STEP * scale
+        }
+    }
+
+    private companion object {
+        const val STEP = 0.65
+    }
+}
+
 /** A person holding the phone at chest height, 35 cm in front of them. */
-class Walker(var x: Double, var z: Double, var yaw: Double, private val rnd: Random) {
+class Walker(var x: Double, var z: Double, var yaw: Double, private val rnd: Random, private val motion: MotionModel? = null) {
     val phoneHeight = 1.3
     private var driftX = 0.0
     private var driftZ = 0.0
@@ -191,11 +235,21 @@ class Walker(var x: Double, var z: Double, var yaw: Double, private val rnd: Ran
 
     /** What AR tracking reports: the true position plus slowly growing drift. */
     fun reportedPhone(): Vec3 {
+        motion?.let { m ->
+            val f = yaw + m.bias
+            return Vec3((m.x + 0.3 * cos(f)).toFloat(), phoneHeight.toFloat(), (m.z + 0.3 * sin(f)).toFloat())
+        }
         val p = truePhone()
         return Vec3(p.x + driftX.toFloat(), p.y, p.z + driftZ.toFloat())
     }
 
     fun facing() = doubleArrayOf(cos(yaw), sin(yaw))
+
+    /** Which way the phone thinks it faces. */
+    fun reportedFacing(): DoubleArray = motion?.let { doubleArrayOf(cos(yaw + it.bias), sin(yaw + it.bias)) } ?: facing()
+
+    /** How far the phone's idea of directions is turned from the truth, radians. */
+    val headingBias get() = motion?.bias ?: 0.0
 
     fun walk(heading: Double, speed: Double, dt: Double, world: World) {
         turnTowards(heading, PI, dt)
@@ -207,10 +261,15 @@ class Walker(var x: Double, var z: Double, var yaw: Double, private val rnd: Ran
                 val step = hypot(nx - x, nz - z)
                 driftX += rnd.nextGaussian() * 0.01 * sqrt(step) * 0.3
                 driftZ += rnd.nextGaussian() * 0.01 * sqrt(step) * 0.3
+                motion?.moved(step, yaw)
                 x = nx
                 z = nz
             }
         }
+    }
+
+    fun tick(dt: Double) {
+        motion?.tick(dt)
     }
 
     fun turnTowards(heading: Double, rate: Double, dt: Double) {
@@ -305,7 +364,7 @@ object Sim {
     }
 
     /** Runs one search for [seconds]; returns a snapshot at each of [CHECKPOINTS]. */
-    fun run(seed: Long, radio: SimRadio, method: Method, withCrb: Boolean = false): List<Snapshot> {
+    fun run(seed: Long, radio: SimRadio, method: Method, withCrb: Boolean = false, tracking: Tracking = Tracking.AR): List<Snapshot> {
         val world = World(seed, radio)
         val rnd = Random(mix(seed * 31 + 7))
         // Start at least 3 m from the source, facing anywhere.
@@ -315,7 +374,8 @@ object Sim {
             sx = 0.5 + rnd.nextDouble() * (world.width - 1)
             sz = 0.5 + rnd.nextDouble() * (world.depth - 1)
         } while (hypot(sx - world.source.x, sz - world.source.z) < 3.0)
-        val walker = Walker(sx, sz, rnd.nextDouble() * 2 * PI, rnd)
+        val startYaw = rnd.nextDouble() * 2 * PI
+        val walker = Walker(sx, sz, startYaw, rnd, if (tracking == Tracking.MOTION) MotionModel(seed, sx, sz) else null)
         val startPhone = walker.truePhone()
 
         val guidedWalk = method == Method.NEW || method == Method.OLD_FIT_NEW_WALK
@@ -343,9 +403,11 @@ object Sim {
         var ci = 0
         while (ci < CHECKPOINTS.size) {
             t += DT
+            walker.tick(DT)
             val phoneTrue = walker.truePhone()
             val phone = walker.reportedPhone()
             val f = walker.facing()
+            val fr = walker.reportedFacing()
 
             // Readings.
             while (t >= nextReading) {
@@ -366,10 +428,10 @@ object Sim {
                 if (q != null && q > -100) {
                     val ms = (t * 1000).toLong()
                     if (locator.add(
-                            Sample(phone, f[0].toFloat(), f[1].toFloat(), q, ms)
+                            Sample(phone, fr[0].toFloat(), fr[1].toFloat(), q, ms)
                         )
                     ) {
-                        guide.onReading(phone, f[0].toFloat(), f[1].toFloat(), ms)
+                        guide.onReading(phone, fr[0].toFloat(), fr[1].toFloat(), ms)
                     }
                     trail.add(phone, phone, q, ms)
                 }
@@ -401,7 +463,8 @@ object Sim {
 
                     Move.STEP_ASIDE, Move.WALK -> {
                         val h = ins.heading!!
-                        walker.walk(atan2(h.z.toDouble(), h.x.toDouble()) + rnd.nextGaussian() * 0.05, 0.7, DT, world)
+                        // The arrow on screen is drawn in the phone's idea of directions.
+                        walker.walk(atan2(h.z.toDouble(), h.x.toDouble()) - walker.headingBias + rnd.nextGaussian() * 0.05, 0.7, DT, world)
                     }
 
                     Move.FOUND -> walker.yaw += 0.2 * DT
@@ -435,12 +498,15 @@ object Sim {
                 if (newFit) {
                     val e = locator.estimate(user)
                     if (e != null && userDist >= 1.5) {
-                        val b = atan2(e.direction.z.toDouble(), e.direction.x.toDouble())
+                        val b = atan2(e.direction.z.toDouble(), e.direction.x.toDouble()) - walker.headingBias
                         inArc = abs(Walker.angleDiff(b, trueBearing)) * 180 / PI <= e.spreadDeg
                         inRange = userDist in e.distanceLowM..e.distanceHighM
                     }
                     estPos = e?.position
-                    estBearing = locator.estimate(startPhone)?.let { atan2(it.direction.z.toDouble(), it.direction.x.toDouble()) }
+                    estBearing =
+                        locator.estimate(startPhone)?.let {
+                            atan2(it.direction.z.toDouble(), it.direction.x.toDouble()) - walker.headingBias
+                        }
                 } else {
                     estPos = oldFitPos
                     estBearing = oldFitPos?.let { atan2((it.z - startPhone.z).toDouble(), (it.x - startPhone.x).toDouble()) }
