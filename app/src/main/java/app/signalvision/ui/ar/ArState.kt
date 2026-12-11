@@ -1,25 +1,19 @@
 package app.signalvision.ui.ar
 
 import app.signalvision.ar.ArMath
-import app.signalvision.ar.FitProblem
 import app.signalvision.ar.GeoAnchor
-import app.signalvision.ar.Reading
-import app.signalvision.ar.SignalField
 import app.signalvision.ar.SignalTrail
-import app.signalvision.ar.SourceModel
 import app.signalvision.ar.Vec3
+import app.signalvision.locate.LocateEstimate
 import app.signalvision.signals.Finder
 import app.signalvision.signals.RssiSample
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** What the AR view can show; each can be switched on and off. */
 enum class ArLayer(val label: String, val detail: String) {
-    SURFACES("Signal glow", "Surfaces near the strongest signal light up"),
+    GLOW("Signal glow", "Black and white, with the likely source in colour"),
     READINGS("Readings", "An orb where each reading was taken"),
     CAMERAS("Mapped cameras", "Cameras up to 150 m away, placed by GPS and compass"),
     LOGGED("Logged signals", "Where recorded signals probably are"),
@@ -27,7 +21,7 @@ enum class ArLayer(val label: String, val detail: String) {
     CELL("Cell signal", "Mobile network strength");
 
     companion object {
-        val DEFAULT = setOf(SURFACES, CAMERAS, LOGGED, CELL)
+        val DEFAULT = setOf(GLOW, CAMERAS, LOGGED, CELL)
     }
 }
 
@@ -65,11 +59,6 @@ data class ArOverlay(
     val orbs: List<OrbOnScreen> = emptyList(),
     val source: SourceOnScreen? = null,
     val readings: Int = 0,
-    val surfaces: Int = 0,
-    /** What's still needed before the source can be estimated, or null once it is. */
-    val problem: FitProblem? = FitProblem.TOO_FEW_READINGS,
-    /** How closely the estimate matches the readings (dB), once there is one. */
-    val fitErrorDb: Float? = null,
     val live: RssiSample? = null,
     val geoMarkers: List<GeoMarker> = emptyList(),
     /** How the map layers are doing (waiting for GPS, calibrating the compass, how many are around). */
@@ -78,11 +67,11 @@ data class ArOverlay(
 )
 
 /**
- * Glue between ARCore frames (GL thread) and the signal readings. Each new reading of the tracked
- * signal is stored where the phone was; about once a second the readings are fitted in the background
- * to estimate where the signal comes from, and the result ([field]) colours the surface dots.
+ * Glue between ARCore frames (GL thread) and the signal readings for the AR view's overlay: the reading
+ * orbs, the marker on the estimated source ([estimate], from the same locator as the Locate mode, which
+ * also drives the glow) and the GPS-placed cameras and logged signals.
  */
-class ArState(private val latest: (String) -> RssiSample?) : SurfaceColours {
+class ArState(private val latest: (String) -> RssiSample?, private val estimate: () -> LocateEstimate?) {
 
     private val trail = SignalTrail()
     private val _overlay = MutableStateFlow(ArOverlay())
@@ -104,26 +93,8 @@ class ArState(private val latest: (String) -> RssiSample?) : SurfaceColours {
 
     @Volatile private var lastForward: Vec3? = null
 
-    @Volatile override var field: SignalField = SignalField.EMPTY
-        private set
-
-    @Volatile private var problem: FitProblem? = FitProblem.TOO_FEW_READINGS
-
-    private val fitter = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "ar-source-fit").apply {
-            isDaemon = true
-            priority = Thread.MIN_PRIORITY
-        }
-    }
-    private val fitting = AtomicBoolean(false)
-
-    /** Bumped on every clear, so a fit that started before it is thrown away. */
-    private val generation = AtomicInteger()
-
     // GL thread only.
     private var lastSampleMs = Long.MIN_VALUE
-    private var readingsChanged = false
-    private var lastFitMs = 0L
 
     fun setTarget(id: String?) {
         if (id == _targetId.value) return
@@ -159,16 +130,8 @@ class ArState(private val latest: (String) -> RssiSample?) : SurfaceColours {
 
     /** Forgets the readings. Also needed when a new AR session starts: its world coordinates don't match. */
     fun clear() {
-        generation.incrementAndGet()
         trail.clear()
-        field = SignalField.EMPTY
-        problem = FitProblem.TOO_FEW_READINGS
         lastSampleMs = Long.MIN_VALUE
-        readingsChanged = false
-    }
-
-    fun close() {
-        fitter.shutdownNow()
     }
 
     fun onFrame(f: ArFrame) {
@@ -196,13 +159,6 @@ class ArState(private val latest: (String) -> RssiSample?) : SurfaceColours {
             // The orb is drawn a little in front of and below the phone, so it's visible right away.
             val display = f.position + f.forward * ORB_AHEAD_M - f.up * ORB_BELOW_M
             trail.add(f.position, display, sample.rssi, sample.timeMs)
-            readingsChanged = true
-        }
-        val now = System.currentTimeMillis()
-        if (readingsChanged && now - lastFitMs >= FIT_INTERVAL_MS && fitting.compareAndSet(false, true)) {
-            readingsChanged = false
-            lastFitMs = now
-            startFit()
         }
 
         val w = f.width.toFloat()
@@ -217,14 +173,13 @@ class ArState(private val latest: (String) -> RssiSample?) : SurfaceColours {
             }.sortedByDescending { it.depth } // far ones first, near ones drawn on top
         }
 
-        val fit = field.fit
-        val source = fit?.takeIf { ArLayer.SURFACES in layers || ArLayer.READINGS in layers }?.let { s ->
-            val distance = s.position.distanceTo(f.position)
-            val on = ArMath.project(s.position, f.view, f.proj, w, h)
+        val source = estimate()?.takeIf { ArLayer.GLOW in layers || ArLayer.READINGS in layers }?.let { e ->
+            val distance = e.position.distanceTo(f.position)
+            val on = ArMath.project(e.position, f.view, f.proj, w, h)
             if (on != null && on.x in 0f..w && on.y in 0f..h) {
                 SourceOnScreen(on.x, on.y, true, 0f, distance)
             } else {
-                ArMath.edge(s.position, f.view, f.proj, w, h, EDGE_INSET_PX)?.let { e ->
+                ArMath.edge(e.position, f.view, f.proj, w, h, EDGE_INSET_PX)?.let { e ->
                     SourceOnScreen(e.x, e.y, false, e.angleRadians, distance)
                 }
             }
@@ -235,9 +190,6 @@ class ArState(private val latest: (String) -> RssiSample?) : SurfaceColours {
             orbs = orbs,
             source = source,
             readings = trail.size(),
-            surfaces = f.surfaces,
-            problem = problem,
-            fitErrorDb = fit?.rmsDb,
             live = sample,
             geoMarkers = geo(f, layers, w, h),
             geoStatus = geoStatus(layers),
@@ -284,34 +236,12 @@ class ArState(private val latest: (String) -> RssiSample?) : SurfaceColours {
 
     private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
-    private fun startFit() {
-        val readings = trail.orbs().map { Reading(it.measuredAt, it.rssi) }
-        val gen = generation.get()
-        try {
-            fitter.execute {
-                try {
-                    val problem = SourceModel.problem(readings)
-                    val fit = if (problem == null) SourceModel.fit(readings) else null
-                    if (gen == generation.get()) {
-                        this.problem = problem
-                        field = SignalField(fit, readings)
-                    }
-                } finally {
-                    fitting.set(false)
-                }
-            }
-        } catch (_: java.util.concurrent.RejectedExecutionException) {
-            fitting.set(false) // closed
-        }
-    }
-
     companion object {
         const val ORB_AHEAD_M = 0.6f
         const val ORB_BELOW_M = 0.15f
         const val ORB_RADIUS_M = 0.06f
         const val MIN_DEPTH_M = 0.15f
         const val EDGE_INSET_PX = 90f
-        const val FIT_INTERVAL_MS = 1000L
 
         /** How far away mapped cameras and logged signals are shown. */
         const val GEO_RANGE_M = 150f

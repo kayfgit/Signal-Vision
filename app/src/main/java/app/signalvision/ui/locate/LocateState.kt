@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /** Everything the Locate screen draws, refreshed every AR frame. */
 data class LocateUi(
     val tracking: Boolean = false,
-    val hint: String? = "Starting the camera…",
+    val hint: String? = "Starting…",
     val hasTarget: Boolean = false,
     val instruction: Instruction = Instruction(Move.SPIN, sectorsDone = List(8) { false }),
     /**
@@ -52,7 +52,17 @@ data class LocateUi(
 )
 
 /**
- * Glue between AR frames, the tracked signal's readings and the locator. On the GL thread each frame
+ * Where the phone is and which way it points: from ARCore in the AR view, from the motion sensors
+ * (turns and counted steps) in Locate. Positions in metres; y is up.
+ */
+data class PhonePose(val tracking: Boolean, val hint: String?, val position: Vec3, val forward: Vec3, val up: Vec3) {
+    companion object {
+        fun of(f: ArFrame) = PhonePose(f.tracking, f.hint, f.position, f.forward, f.up)
+    }
+}
+
+/**
+ * Glue between phone poses, the tracked signal's readings and the locator. On the pose thread each pose
  * files the latest reading under the phone's position and facing; about once a second the locator runs
  * in the background; the guide turns the result into the next step; the arrow is turned to the camera.
  */
@@ -78,7 +88,7 @@ class LocateState(private val latest: (String) -> RssiSample?, private val rtt: 
     private val busy = AtomicBoolean(false)
     private val generation = AtomicInteger()
 
-    // GL thread only.
+    // Pose thread only.
     private var lastSampleMs = Long.MIN_VALUE
     private var lastEstimateMs = 0L
 
@@ -89,7 +99,10 @@ class LocateState(private val latest: (String) -> RssiSample?, private val rtt: 
         reset()
     }
 
-    /** A new AR session: positions from the old one mean nothing now. */
+    /** The locator's latest belief (for the AR view's glow and marker). */
+    fun estimate(): LocateEstimate? = estimate
+
+    /** A new AR session or pose source: positions from the old one mean nothing now. */
     fun reset() {
         generation.incrementAndGet()
         val s = target
@@ -108,7 +121,9 @@ class LocateState(private val latest: (String) -> RssiSample?, private val rtt: 
         worker.shutdownNow()
     }
 
-    fun onFrame(f: ArFrame) {
+    fun onFrame(f: ArFrame) = onPose(PhonePose.of(f))
+
+    fun onPose(f: PhonePose) {
         val s = target
         val sample = s?.let { latest(it.id) }
         if (!f.tracking) {
@@ -185,7 +200,7 @@ class LocateState(private val latest: (String) -> RssiSample?, private val rtt: 
          * Which way the phone faces, horizontally: where the camera points, or where the top of the phone
          * points when it's held flat (camera looking at the floor).
          */
-        fun facingOf(f: ArFrame): FloatArray {
+        fun facingOf(f: PhonePose): FloatArray {
             val fl = hypot(f.forward.x, f.forward.z)
             if (fl > 0.4f) return floatArrayOf(f.forward.x / fl, f.forward.z / fl)
             val ul = hypot(f.up.x, f.up.z).takeIf { it > 1e-4f } ?: return floatArrayOf(0f, -1f)

@@ -90,13 +90,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.signalvision.ar.FitProblem
 import app.signalvision.data.Camera
 import app.signalvision.data.CameraKind
 import app.signalvision.data.Compass
 import app.signalvision.data.Geo
 import app.signalvision.data.LocationTracker
+import app.signalvision.data.MotionPose
 import app.signalvision.data.RttRanger
+import app.signalvision.locate.Move
 import app.signalvision.signals.CellMonitor
 import app.signalvision.signals.CellReading
 import app.signalvision.signals.Cells
@@ -114,6 +115,7 @@ import app.signalvision.ui.common.glass
 import app.signalvision.ui.locate.ArMode
 import app.signalvision.ui.locate.LocateOverlay
 import app.signalvision.ui.locate.LocateState
+import app.signalvision.ui.locate.LocateUi
 import app.signalvision.ui.log.EstimatedSource
 import app.signalvision.ui.log.SignalLogViewModel
 import app.signalvision.ui.log.logLabel
@@ -144,18 +146,9 @@ internal fun heatColor(strength: Float): Color = if (strength < 0.5f) {
 
 private val HeatYellow = Color(0xFFFFD60A)
 
-/** Surface dot colours, matching the dot shader: pale (none or weak) → cyan → green → yellow (strong). */
-internal fun dotColor(strength: Float): Color = when {
-    strength < 0.33f -> lerp(DotPale, Blackout.Blue, strength / 0.33f)
-    strength < 0.66f -> lerp(Blackout.Blue, Blackout.Green, (strength - 0.33f) / 0.33f)
-    else -> lerp(Blackout.Green, HeatYellow, ((strength - 0.66f) / 0.34f).coerceAtMost(1f))
-}
-
-private val DotPale = Color(0xFFCCE0F2)
-
 /** Outcome of trying to start ARCore. */
 private sealed interface ArStart {
-    /** [depth]: the phone can measure depth, so walls fill with dots (otherwise only textured spots do). */
+    /** [depth]: the phone can measure depth, so walls and people in front can hide the glow. */
     data class Ready(val session: Session, val depth: Boolean) : ArStart
     data object InstallRequested : ArStart
     data class Failed(val message: String) : ArStart
@@ -172,7 +165,7 @@ private fun startAr(activity: Activity, userRequestedInstall: Boolean): ArStart 
                 Config(session).apply {
                     updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
                     focusMode = Config.FocusMode.AUTO
-                    // Depth (where supported) finds the surfaces; planes and lighting aren't needed.
+                    // Depth (where supported) tells how far each pixel is; planes and lighting aren't needed.
                     depthMode = if (depth) Config.DepthMode.AUTOMATIC else Config.DepthMode.DISABLED
                     planeFindingMode = Config.PlaneFindingMode.DISABLED
                     lightEstimationMode = Config.LightEstimationMode.DISABLED
@@ -204,20 +197,23 @@ fun ArScreen(signals: SignalsViewModel, map: MapViewModel, log: SignalLogViewMod
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         hasCamera = granted(Manifest.permission.CAMERA)
     }
-    LaunchedEffect(Unit) {
-        val missing = (arrayOf(Manifest.permission.CAMERA) + scanPermissions + rttPermissions).filterNot(::granted)
+    var mode by rememberSaveable { mutableStateOf(ArMode.LOCATE) }
+    // Locate needs only the radios; the camera is asked for once you open the AR view.
+    LaunchedEffect(mode) {
+        val wanted = scanPermissions + rttPermissions + if (mode == ArMode.AR) arrayOf(Manifest.permission.CAMERA) else emptyArray()
+        val missing = wanted.filterNot(::granted)
         if (missing.isNotEmpty()) launcher.launch(missing.toTypedArray())
     }
 
-    val state = remember { ArState(signals::latest) }
     val locate = remember { LocateState(signals::latest, RttRanger(context)) }
+    val state = remember { ArState(signals::latest, locate::estimate) }
     val renderer = remember {
-        ArRenderer({ ContextCompat.getDisplayOrDefault(context) }, state) { f ->
+        ArRenderer({ ContextCompat.getDisplayOrDefault(context) }, locate::estimate) { f ->
             state.onFrame(f)
             locate.onFrame(f)
         }
     }
-    var mode by rememberSaveable { mutableStateOf(ArMode.LOCATE) }
+    val motion = remember { MotionPose(context, locate::onPose) }
     val glView = remember {
         GLSurfaceView(context).apply {
             preserveEGLContextOnPause = true
@@ -232,39 +228,44 @@ fun ArScreen(signals: SignalsViewModel, map: MapViewModel, log: SignalLogViewMod
     var error by remember { mutableStateOf<String?>(null) }
     var installRequested by remember { mutableStateOf(false) }
 
-    // ARCore and scanning run only while this tab is visible.
-    LifecycleResumeEffect(hasCamera) {
-        if (hasCamera && activity != null && error == null && session == null) {
-            when (val r = startAr(activity, userRequestedInstall = !installRequested)) {
-                is ArStart.Ready -> {
-                    session = r.session
-                    depthOn = r.depth
-                    renderer.useDepth = r.depth
+    // Scanning runs while this tab is visible; ARCore only in the AR view, the motion sensors in Locate.
+    // Each switch starts the search over: the two measure positions differently.
+    LifecycleResumeEffect(hasCamera, mode) {
+        locate.reset()
+        if (mode == ArMode.LOCATE) {
+            motion.start()
+        } else {
+            if (hasCamera && activity != null && error == null && session == null) {
+                when (val r = startAr(activity, userRequestedInstall = !installRequested)) {
+                    is ArStart.Ready -> {
+                        session = r.session
+                        depthOn = r.depth
+                        renderer.useDepth = r.depth
+                    }
+
+                    ArStart.InstallRequested -> installRequested = true
+
+                    // Play Store opens; we retry on resume
+                    is ArStart.Failed -> error = r.message
                 }
-
-                ArStart.InstallRequested -> installRequested = true
-
-                // Play Store opens; we retry on resume
-                is ArStart.Failed -> error = r.message
             }
-        }
-        session?.let { s ->
-            try {
-                s.resume()
-                state.resetWorld()
-                locate.reset()
-                renderer.ir.reset()
-                renderer.clearSurfaces()
-                renderer.session = s
-                glView.onResume()
-            } catch (_: CameraNotAvailableException) {
-                error = "Camera is busy in another app"
-            } catch (_: SecurityException) {
-                hasCamera = false
+            session?.let { s ->
+                try {
+                    s.resume()
+                    state.resetWorld()
+                    renderer.ir.reset()
+                    renderer.session = s
+                    glView.onResume()
+                } catch (_: CameraNotAvailableException) {
+                    error = "Camera is busy in another app"
+                } catch (_: SecurityException) {
+                    hasCamera = false
+                }
             }
         }
         signals.start()
         onPauseOrDispose {
+            motion.stop()
             glView.onPause()
             session?.pause()
             signals.stop()
@@ -274,7 +275,6 @@ fun ArScreen(signals: SignalsViewModel, map: MapViewModel, log: SignalLogViewMod
         onDispose {
             renderer.session = null
             session?.close()
-            state.close()
             locate.close()
             renderer.ir.close()
         }
@@ -302,26 +302,26 @@ fun ArScreen(signals: SignalsViewModel, map: MapViewModel, log: SignalLogViewMod
     val layers by state.layers.collectAsStateWithLifecycle()
     var showLayers by remember { mutableStateOf(false) }
     LaunchedEffect(layers) {
-        renderer.drawSurfaces = ArLayer.SURFACES in layers
+        renderer.glowOn = ArLayer.GLOW in layers
         renderer.ir.enabled = ArLayer.IR in layers
     }
-    val cells = rememberCells(ArLayer.CELL in layers)
-    GeoFeeds(state, map, log, layers)
+    val arLayers = if (mode == ArMode.AR) layers else emptySet()
+    val cells = rememberCells(ArLayer.CELL in arLayers)
+    GeoFeeds(state, map, log, arLayers)
+    val locateUi by locate.ui.collectAsStateWithLifecycle()
+    val arReady = mode == ArMode.AR && hasCamera && error == null
 
     Box(Modifier.fillMaxSize().background(Blackout.Black)) {
         when {
-            !hasCamera -> Message("Camera access needed", "Allow") { launcher.launch(arrayOf(Manifest.permission.CAMERA)) }
+            mode == ArMode.LOCATE -> LocateOverlay(locateUi)
+
+            !hasCamera -> Message("The AR view needs the camera", "Allow") { launcher.launch(arrayOf(Manifest.permission.CAMERA)) }
 
             error != null -> Message(error!!, null) {}
 
             else -> {
                 AndroidView(factory = { glView }, modifier = Modifier.fillMaxSize())
-                if (mode == ArMode.AR) {
-                    ArOverlayLayer(state)
-                } else {
-                    val ui by locate.ui.collectAsStateWithLifecycle()
-                    LocateOverlay(ui)
-                }
+                ArOverlayLayer(state)
             }
         }
 
@@ -343,21 +343,16 @@ fun ArScreen(signals: SignalsViewModel, map: MapViewModel, log: SignalLogViewMod
                     locate.reset()
                 }
             )
-            if (hasCamera && error == null && mode == ArMode.AR) StatusChips(state, cells)
+            if (arReady) StatusChips(state, cells)
         }
 
-        if (hasCamera && error == null) {
-            Column(
-                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                if (mode == ArMode.AR && ArLayer.SURFACES in layers) {
-                    val overlay by state.overlay.collectAsStateWithLifecycle()
-                    Legend(Modifier, overlay, target, depthOn)
-                }
-                Segmented(ArMode.entries, mode, { it.label }, { mode = it }, Modifier.width(220.dp))
-            }
+        Column(
+            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (arReady && ArLayer.GLOW in layers) Legend(Modifier, locateUi, target, depthOn)
+            Segmented(ArMode.entries, mode, { it.label }, { mode = it }, Modifier.width(220.dp))
         }
     }
 
@@ -559,7 +554,7 @@ private fun ArOverlayLayer(state: ArState) {
 }
 
 @Composable
-internal fun Legend(modifier: Modifier, overlay: ArOverlay, target: SignalSource?, depthOn: Boolean) {
+internal fun Legend(modifier: Modifier, ui: LocateUi, target: SignalSource?, depthOn: Boolean) {
     Column(
         modifier
             .fillMaxWidth()
@@ -567,44 +562,51 @@ internal fun Legend(modifier: Modifier, overlay: ArOverlay, target: SignalSource
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        val (text, warn) = legendText(overlay, target, depthOn)
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = if (warn) Blackout.Amber else Blackout.Text)
+        Text(legendText(ui, target), style = MaterialTheme.typography.bodyMedium, color = Blackout.Text)
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(3.dp)
-                .background(
-                    Brush.horizontalGradient(listOf(DotPale.copy(alpha = 0.4f), Blackout.Blue, Blackout.Green, HeatYellow)),
-                    RoundedCornerShape(2.dp)
-                )
+                .background(Brush.horizontalGradient(listOf(Color(0xFF8A8A8A), GlowGreen, HeatYellow)), RoundedCornerShape(2.dp))
         )
         Row {
-            Text("Weak", style = MaterialTheme.typography.labelSmall, color = Blackout.TextDim)
+            Text("Unlikely", style = MaterialTheme.typography.labelSmall, color = Blackout.TextDim)
             Spacer(Modifier.weight(1f))
-            if (overlay.readings > 0) {
-                Text("${overlay.readings} readings", style = MaterialTheme.typography.labelSmall.merge(Numeric), color = Blackout.TextFaint)
+            if (ui.readings > 0) {
+                Text("${ui.readings} readings", style = MaterialTheme.typography.labelSmall.merge(Numeric), color = Blackout.TextFaint)
                 Spacer(Modifier.weight(1f))
             }
-            Text("Strong", style = MaterialTheme.typography.labelSmall, color = Blackout.TextDim)
+            Text("Likely source", style = MaterialTheme.typography.labelSmall, color = Blackout.TextDim)
+        }
+        if (!depthOn) {
+            Text(
+                "This phone can't measure depth, so walls won't hide the colour",
+                style = MaterialTheme.typography.labelSmall,
+                color = Blackout.TextFaint
+            )
         }
     }
 }
 
-private const val NOISY_FIT_DB = 8f
-private const val FEW_SURFACES = 400
+private val GlowGreen = Color(0xFF30D158)
 
-/** One short line telling you what to do next, and whether it's a warning. */
-private fun legendText(o: ArOverlay, target: SignalSource?, depthOn: Boolean): Pair<String, Boolean> = when {
-    target == null -> "Pick a signal at the top" to false
-    o.surfaces < FEW_SURFACES -> (if (depthOn) "Sweep slowly over the room" else "Sweep slowly over detailed surfaces") to false
-    o.problem == FitProblem.TOO_FEW_READINGS -> "Walk around slowly" to false
-    o.problem == FitProblem.AREA_TOO_SMALL -> "Walk a few metres around the room" to false
-    o.problem == FitProblem.WALK_SIDEWAYS -> "Step sideways too" to false
-    o.problem == FitProblem.SIGNAL_TOO_FLAT -> "Signal is flat here. Walk further" to false
-    (o.fitErrorDb ?: 0f) > NOISY_FIT_DB -> "Noisy readings. Location is rough" to true
-    target.kind == SignalKind.WIFI && !target.connected -> "The glow marks the source · updates slowly" to false
-    else -> "The glow marks the source" to false
+/** One short line telling you what to do next: the same steps as Locate, so the colour sharpens. */
+internal fun legendText(ui: LocateUi, target: SignalSource?): String = when {
+    target == null -> "Pick a signal at the top"
+
+    !ui.tracking -> ui.hint ?: "Move the phone slowly"
+
+    ui.distanceM == null -> "Turn slowly on the spot. The colour shows where it's likely to be"
+
+    else -> when (ui.instruction.move) {
+        Move.SPIN -> "Keep turning slowly to sharpen the colour"
+        Move.STEP_ASIDE -> "Take a few steps to the side, then turn again"
+        Move.WALK -> "Walk toward the colour · about ${formatMetres(ui.distanceM)}"
+        Move.FOUND -> "It's right here"
+    } + if (ui.slow) " · updates slowly" else ""
 }
+
+private fun formatMetres(m: Float) = if (m < 10f) "${"%.1f".format(m)} m" else "${m.toInt()} m"
 
 @Composable
 private fun Message(text: String, action: String?, onAction: () -> Unit) {

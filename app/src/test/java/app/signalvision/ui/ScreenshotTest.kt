@@ -29,10 +29,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
-import app.signalvision.ar.FitProblem
+import app.signalvision.ar.Vec3
 import app.signalvision.data.Camera
 import app.signalvision.detect.ScanMode
 import app.signalvision.detect.Sensitivity
+import app.signalvision.locate.Instruction
+import app.signalvision.locate.Move
 import app.signalvision.log.Recording
 import app.signalvision.log.SourceEstimate
 import app.signalvision.log.SourceSummary
@@ -44,7 +46,6 @@ import app.signalvision.signals.Suspicion
 import app.signalvision.signals.Trend
 import app.signalvision.signals.Vendor
 import app.signalvision.signals.VendorCategory
-import app.signalvision.ui.ar.ArOverlay
 import app.signalvision.ui.ar.Chip
 import app.signalvision.ui.ar.Legend
 import app.signalvision.ui.ar.TargetBar
@@ -57,6 +58,7 @@ import app.signalvision.ui.detect.ScannerControls
 import app.signalvision.ui.detect.StatusPill
 import app.signalvision.ui.extras.ExtraTool
 import app.signalvision.ui.extras.UwbCard
+import app.signalvision.ui.locate.LocateUi
 import app.signalvision.ui.log.EstimatedSource
 import app.signalvision.ui.log.RecordFab
 import app.signalvision.ui.log.RecordingBanner
@@ -217,7 +219,14 @@ class ScreenshotTest {
                 }
                 Legend(
                     Modifier.align(Alignment.BottomCenter).padding(14.dp),
-                    ArOverlay(readings = 24, surfaces = 3000, problem = FitProblem.WALK_SIDEWAYS),
+                    LocateUi(
+                        tracking = true,
+                        hint = null,
+                        hasTarget = true,
+                        instruction = Instruction(Move.STEP_ASIDE, heading = Vec3(1f, 0f, 0f), metresLeft = 1.5f),
+                        distanceM = 3.2f,
+                        readings = 24
+                    ),
                     sources[1],
                     depthOn = true
                 )
