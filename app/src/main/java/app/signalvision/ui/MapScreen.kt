@@ -160,6 +160,8 @@ fun MapScreen(vm: MapViewModel, logVm: SignalLogViewModel) {
     // ---- push state into the map ----
     LaunchedEffect(controller, settings.style) { controller?.setMapStyle(settings.style) }
     LaunchedEffect(controller, cameras, settings.showCones) { controller?.setCameras(cameras, settings.showCones) }
+    val countCells by vm.countCells.collectAsStateWithLifecycle()
+    LaunchedEffect(controller, countCells) { controller?.setCounts(countCells) }
     LaunchedEffect(controller, selected) { controller?.setSelected(selected) }
     val markers = remember(logSelected, estimates) {
         estimates.filter { it.summary.id != logSelected?.summary?.id }.map { signalMarker(it, selected = false) } +
@@ -444,6 +446,8 @@ internal fun Hud(status: ScanStatus, visibleCount: Int, onRetry: () -> Unit, onN
         ScanStatus.Scanning -> "Loading cameras" to Blackout.TextDim
 
         ScanStatus.ZoomIn -> "Zoom in to see cameras" to Blackout.TextDim
+
+        is ScanStatus.Counted -> "About ${"%,d".format(status.estimate)} cameras · zoom in" to Blackout.Text
 
         is ScanStatus.Error -> "Couldn't load · Retry" to Blackout.Red
 

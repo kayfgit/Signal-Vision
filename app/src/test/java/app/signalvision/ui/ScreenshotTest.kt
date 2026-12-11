@@ -154,6 +154,18 @@ class ScreenshotTest {
     }
 
     @Test
+    fun mapZoomedOut() = shot {
+        Screen(Tab.MAP, padded = false) {
+            Box(Modifier.fillMaxSize().background(fakeMap)) {
+                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Hud(ScanStatus.Counted(357_446), 0, {}, {})
+                }
+                MapButtons()
+            }
+        }
+    }
+
+    @Test
     fun mapCamera() = shot {
         Screen(Tab.MAP, padded = false) {
             Box(Modifier.fillMaxSize().background(fakeMap)) {

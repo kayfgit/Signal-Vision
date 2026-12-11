@@ -24,7 +24,9 @@ data class Camera(
     val id: String,
     val lat: Double,
     val lon: Double,
-    val tags: Map<String, String>
+    val tags: Map<String, String>,
+    /** From the zoomed-out overview: only the tags needed to draw it (the rest load when you zoom in). */
+    val light: Boolean = false
 ) {
     val kind: CameraKind = TagParser.kind(tags)
 

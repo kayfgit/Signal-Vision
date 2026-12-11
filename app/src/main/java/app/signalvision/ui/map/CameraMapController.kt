@@ -12,6 +12,7 @@ import androidx.core.view.WindowInsetsCompat
 import app.signalvision.data.BBox
 import app.signalvision.data.Camera
 import app.signalvision.data.CameraKind
+import app.signalvision.data.CountGrid
 import app.signalvision.data.Geo
 import app.signalvision.data.Sector
 import app.signalvision.ui.MapStyle
@@ -27,6 +28,8 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.expressions.Expression.accumulated
+import org.maplibre.android.style.expressions.Expression.all
 import org.maplibre.android.style.expressions.Expression.exponential
 import org.maplibre.android.style.expressions.Expression.get
 import org.maplibre.android.style.expressions.Expression.has
@@ -37,6 +40,7 @@ import org.maplibre.android.style.expressions.Expression.match
 import org.maplibre.android.style.expressions.Expression.not
 import org.maplibre.android.style.expressions.Expression.step
 import org.maplibre.android.style.expressions.Expression.stop
+import org.maplibre.android.style.expressions.Expression.sum
 import org.maplibre.android.style.expressions.Expression.zoom
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillLayer
@@ -110,7 +114,9 @@ class CameraMapController(
     private var triedFallback = false
 
     private var cameras: List<Camera> = emptyList()
+    private var countCells: List<CountGrid.Cell> = emptyList()
     private var showCones = true
+    private var coneBounds: BBox? = null
     private var selected: Camera? = null
     private var lastLocation: Location? = null
     private var locationEnabled = false
@@ -134,7 +140,10 @@ class CameraMapController(
             applyInsets(bars.top, bars.bottom)
             insets
         }
-        map.addOnCameraIdleListener { reportViewport() }
+        map.addOnCameraIdleListener {
+            reportViewport()
+            pushCones(force = false)
+        }
         map.addOnMoveListener(object : MapLibreMap.OnMoveListener {
             override fun onMoveBegin(detector: org.maplibre.android.gestures.MoveGestureDetector) {
                 if (following) setFollowing(false)
@@ -185,6 +194,13 @@ class CameraMapController(
         if (list === cameras && cones == showCones) return
         cameras = list
         showCones = cones
+        pushCameras()
+    }
+
+    /** How many cameras the squares not yet loaded hold: drawn like clusters, with their number. */
+    fun setCounts(cells: List<CountGrid.Cell>) {
+        if (cells === countCells) return
+        countCells = cells
         pushCameras()
     }
 
@@ -276,6 +292,11 @@ class CameraMapController(
         if (clusters.isNotEmpty()) {
             val f = clusters.first()
             val geom = f.geometry() as? Point ?: return true
+            if (f.hasProperty("cell")) {
+                // A count square (half a degree, ~55 km): close enough in to load its cameras.
+                moveTo(geom.latitude(), geom.longitude(), maxOf(map.cameraPosition.zoom + 2, 7.5).coerceAtMost(19.0))
+                return true
+            }
             val source = style?.getSourceAs<GeoJsonSource>(SOURCE_CAMERAS)
             val targetZoom = runCatching { source?.getClusterExpansionZoom(f)?.toDouble() }.getOrNull()
                 ?: (map.cameraPosition.zoom + 2)
@@ -295,17 +316,50 @@ class CameraMapController(
 
     private fun pushCameras() {
         val s = style ?: return
-        val points = cameras.map { c ->
+        val points = ArrayList<Feature>(cameras.size + countCells.size)
+        cameras.mapTo(points) { c ->
             Feature.fromGeometry(Point.fromLngLat(c.lon, c.lat)).apply {
                 addStringProperty("id", c.id)
                 addStringProperty("kind", c.kind.key)
                 addBooleanProperty("user", c.isUserAdded)
+                addNumberProperty("n", 1)
+            }
+        }
+        countCells.mapTo(points) { c ->
+            Feature.fromGeometry(Point.fromLngLat(c.lon, c.lat)).apply {
+                addBooleanProperty("cell", true)
+                addNumberProperty("n", c.count)
             }
         }
         s.getSourceAs<GeoJsonSource>(SOURCE_CAMERAS)?.setGeoJson(FeatureCollection.fromFeatures(points))
+        pushCones(force = true)
+    }
 
-        val cones = if (showCones) cameras.flatMap { c -> c.directions.map { coneFeature(c, it) } } else emptyList()
+    /**
+     * View cones for the cameras around what's on screen, close in only (they're hidden below zoom
+     * [CONES_MIN_ZOOM]): a whole country's worth of cones would be tens of thousands of shapes.
+     */
+    private fun pushCones(force: Boolean) {
+        val s = style ?: return
+        val zoomedIn = showCones && map.cameraPosition.zoom >= CONES_MIN_ZOOM - 1
+        val view = if (zoomedIn) visibleBox() else null
+        val last = coneBounds
+        if (!force && view != null && last != null && last.contains(view.south, view.west) && last.contains(view.north, view.east)) return
+        if (!force && view == null && last == null) return
+        // A margin of a whole screen each way, so small pans don't rebuild them.
+        val area = view?.let { BBox(it.south - it.heightDeg, it.west - it.widthDeg, it.north + it.heightDeg, it.east + it.widthDeg) }
+        coneBounds = area
+        val cones = if (area == null) {
+            emptyList()
+        } else {
+            cameras.filter { area.contains(it.lat, it.lon) }.flatMap { c -> c.directions.map { coneFeature(c, it) } }
+        }
         s.getSourceAs<GeoJsonSource>(SOURCE_CONES)?.setGeoJson(FeatureCollection.fromFeatures(cones))
+    }
+
+    private fun visibleBox(): BBox {
+        val b = map.projection.visibleRegion.latLngBounds
+        return BBox(b.latitudeSouth, b.longitudeWest, b.latitudeNorth, b.longitudeEast)
     }
 
     private fun pushSignals() {
@@ -422,6 +476,8 @@ class CameraMapController(
                 SOURCE_CAMERAS,
                 FeatureCollection.fromFeatures(emptyList()),
                 GeoJsonOptions().withCluster(true).withClusterMaxZoom(15).withClusterRadius(44)
+                    // Clusters add up "n": 1 per camera, the count for a square not loaded yet.
+                    .withClusterProperty("n", sum(accumulated(), get("n")), get("n"))
             )
         )
         s.addSource(GeoJsonSource(SOURCE_CONES, FeatureCollection.fromFeatures(emptyList())))
@@ -465,7 +521,7 @@ class CameraMapController(
             ).apply { minZoom = 15f }
         )
 
-        val unclustered = not(has("point_count"))
+        val unclustered = all(not(has("point_count")), not(has("cell")))
         s.addLayer(
             CircleLayer(LAYER_GLOW, SOURCE_CAMERAS).withProperties(
                 circleColor(color),
@@ -486,11 +542,11 @@ class CameraMapController(
             ).withFilter(unclustered)
         )
 
-        val clustered = has("point_count")
+        val clustered = Expression.any(has("point_count"), has("cell"))
         s.addLayer(
             CircleLayer(LAYER_CLUSTERS_GLOW, SOURCE_CAMERAS).withProperties(
                 circleColor("#FFFFFF".toColorInt()),
-                circleRadius(step(get("point_count"), literal(22f), stop(10, 27f), stop(50, 33f), stop(200, 40f))),
+                circleRadius(step(get("n"), literal(22f), stop(10, 27f), stop(50, 33f), stop(200, 40f), stop(5000, 46f))),
                 circleBlur(1f),
                 circleOpacity(0.35f)
             ).withFilter(clustered)
@@ -499,14 +555,14 @@ class CameraMapController(
             CircleLayer(LAYER_CLUSTERS, SOURCE_CAMERAS).withProperties(
                 circleColor("#000000".toColorInt()),
                 circleOpacity(0.85f),
-                circleRadius(step(get("point_count"), literal(14f), stop(10, 17f), stop(50, 21f), stop(200, 25f))),
+                circleRadius(step(get("n"), literal(14f), stop(10, 17f), stop(50, 21f), stop(200, 25f), stop(5000, 29f))),
                 circleStrokeColor("#FFFFFF".toColorInt()),
                 circleStrokeWidth(2f)
             ).withFilter(clustered)
         )
         s.addLayer(
             SymbolLayer(LAYER_CLUSTER_COUNT, SOURCE_CAMERAS).withProperties(
-                textField(Expression.toString(get("point_count_abbreviated"))),
+                textField(abbreviated(get("n"))),
                 textFont(arrayOf("Noto Sans Regular")),
                 textSize(12f),
                 textColor("#FFFFFF".toColorInt()),
@@ -576,6 +632,19 @@ class CameraMapController(
     companion object {
         private const val SOURCE_CAMERAS = "sv-cameras"
         private const val SOURCE_CONES = "sv-cones"
+        private const val CONES_MIN_ZOOM = 15.0
+
+        /** 999, 1.2k, 16k: like MapLibre's point_count_abbreviated, for the summed "n". */
+        internal fun abbreviated(n: Expression): Expression = Expression.switchCase(
+            Expression.gte(n, literal(10_000)),
+            Expression.concat(Expression.toString(Expression.round(Expression.division(n, literal(1000)))), literal("k")),
+            Expression.gte(n, literal(1000)),
+            Expression.concat(
+                Expression.toString(Expression.division(Expression.round(Expression.division(n, literal(100))), literal(10))),
+                literal("k")
+            ),
+            Expression.toString(n)
+        )
         private const val SOURCE_SELECTED = "sv-selected"
         private const val LAYER_CONES_FILL = "sv-cones-fill"
         private const val LAYER_CONES_LINE = "sv-cones-line"
