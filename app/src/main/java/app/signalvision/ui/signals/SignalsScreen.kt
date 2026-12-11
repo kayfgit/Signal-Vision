@@ -138,6 +138,7 @@ fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit) {
     val bleState by vm.bleState.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val finder by vm.finder.collectAsStateWithLifecycle()
+    val trackerAlerts by vm.trackerAlerts.collectAsStateWithLifecycle()
     var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
     var detailsOpen by rememberSaveable { mutableStateOf(false) }
     val renaming = renamingId?.let { id -> sources.find { it.id == id } ?: finder?.source?.takeIf { it.id == id } }
@@ -196,8 +197,14 @@ fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit) {
         }
 
         if (finderOpen) {
+            trackerAlerts.find { it.id == f.source.id }?.let { a ->
+                Notice("Has been near you ${a.summary}", Modifier.padding(top = 8.dp), color = Blackout.Red)
+            }
             FinderPanel(f)
         } else {
+            trackerAlerts.forEach { a ->
+                TrackerBanner(a, Modifier.padding(top = 12.dp), onFind = { vm.select(a.id) }, onMine = { vm.ignoreTracker(a.id) })
+            }
             Segmented(
                 SignalsViewModel.Filter.entries,
                 filter,

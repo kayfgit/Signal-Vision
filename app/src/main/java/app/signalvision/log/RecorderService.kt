@@ -74,7 +74,10 @@ class RecorderService : Service() {
     private val listener: (Observation) -> Unit = { o ->
         val src = hub.store.idFor(o)?.let(hub.store::source)
         val now = SystemClock.elapsedRealtime()
-        synchronized(recorder) { recorder.offer(o, src, fix(location.location.value), now, System.currentTimeMillis()) }
+        val fix = fix(location.location.value)
+        val wall = System.currentTimeMillis()
+        synchronized(recorder) { recorder.offer(o, src, fix, now, wall) }
+        if (TrackerAlerts.watches(src) && now - o.timeMs <= SampleRecorder.MAX_AGE_MS) TrackerAlerts.offer(this, src, fix, now, wall)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -128,6 +131,7 @@ class RecorderService : Service() {
             while (isActive) {
                 delay(FLUSH_MS)
                 flush()
+                TrackerAlerts.refresh(SystemClock.elapsedRealtime())
                 val gps = SampleGate().fixUsable(fix(location.location.value), SystemClock.elapsedRealtime())
                 val (total, signals) = synchronized(recorder) { recorder.total to recorder.signals }
                 Recording.mutable.value = Recording.State(true, started, total, signals, gps)

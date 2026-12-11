@@ -1,5 +1,6 @@
 package app.signalvision
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -16,11 +17,14 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import app.signalvision.log.TrackerAlerts
 import app.signalvision.ui.AboutDialog
 import app.signalvision.ui.MapScreen
 import app.signalvision.ui.MapViewModel
@@ -36,6 +40,7 @@ import app.signalvision.ui.signals.SignalsScreen
 import app.signalvision.ui.signals.SignalsViewModel
 import app.signalvision.ui.theme.Blackout
 import app.signalvision.ui.theme.SignalVisionTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
     private val mapVm: MapViewModel by viewModels()
@@ -50,9 +55,19 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) locate(intent)
         setContent {
             SignalVisionTheme {
                 var tab by rememberSaveable { mutableStateOf(Tab.SIGNALS) }
+                // A tracker alert was tapped: open its finder.
+                val locating by locateRequests.collectAsState()
+                LaunchedEffect(locating) {
+                    locating?.let {
+                        tab = Tab.SIGNALS
+                        signalsVm.select(it)
+                        locateRequests.value = null
+                    }
+                }
                 var showAbout by rememberSaveable { mutableStateOf(false) }
                 // Back from another tab returns home first; screens' own back handlers (e.g. closing the finder) win.
                 BackHandler(enabled = tab != Tab.SIGNALS) { tab = Tab.SIGNALS }
@@ -73,5 +88,16 @@ class MainActivity : ComponentActivity() {
                 if (showAbout) AboutDialog(onDismiss = { showAbout = false })
             }
         }
+    }
+
+    private val locateRequests = MutableStateFlow<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        locate(intent)
+    }
+
+    private fun locate(intent: Intent?) {
+        if (intent?.action == TrackerAlerts.ACTION_LOCATE) intent.getStringExtra(TrackerAlerts.EXTRA_ID)?.let { locateRequests.value = it }
     }
 }

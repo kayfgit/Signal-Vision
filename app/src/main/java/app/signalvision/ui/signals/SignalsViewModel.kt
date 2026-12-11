@@ -8,6 +8,7 @@ import app.signalvision.data.BleScanner
 import app.signalvision.data.WifiScanner
 import app.signalvision.log.SignalLogDb
 import app.signalvision.log.SignalNameRow
+import app.signalvision.log.TrackerAlerts
 import app.signalvision.signals.Finder
 import app.signalvision.signals.RssiSample
 import app.signalvision.signals.SignalHub
@@ -15,6 +16,7 @@ import app.signalvision.signals.SignalKind
 import app.signalvision.signals.SignalNames
 import app.signalvision.signals.SignalSource
 import app.signalvision.signals.Suspicion
+import app.signalvision.signals.TrackerAlert
 import app.signalvision.signals.Trend
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -62,6 +64,9 @@ class SignalsViewModel(app: Application) : AndroidViewModel(app) {
     val filter: StateFlow<Filter> = _filter.asStateFlow()
 
     private val dao = SignalLogDb.get(app).dao()
+
+    /** Trackers that seem to be travelling with you (watched while recording). */
+    val trackerAlerts: StateFlow<List<TrackerAlert>> = TrackerAlerts.alerts
 
     /** Names you gave signals, by id. */
     private val names: StateFlow<Map<String, String>> = dao.names()
@@ -121,11 +126,15 @@ class SignalsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** "It's mine": stop alerting about this tracker. */
+    fun ignoreTracker(id: String) = TrackerAlerts.ignore(getApplication(), id, SystemClock.elapsedRealtime())
+
     /** The latest reading of one source (thread-safe; used by the AR view on its render thread). */
     fun latest(id: String): RssiSample? = store.latest(id)
 
     private fun tick() {
         val now = SystemClock.elapsedRealtime()
+        TrackerAlerts.refresh(now)
         val list = SignalNames.apply(store.snapshot(now), names.value)
         _sources.value = list
         val id = _selectedId.value ?: return
