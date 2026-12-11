@@ -28,9 +28,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import app.signalvision.signals.Identity
 import app.signalvision.signals.SignalKind
 import app.signalvision.signals.SignalNames
 import app.signalvision.signals.SignalSource
+import app.signalvision.signals.label
 import app.signalvision.ui.common.PrimaryButton
 import app.signalvision.ui.common.QuietButton
 import app.signalvision.ui.common.Sheet
@@ -65,7 +67,7 @@ fun RenameSheet(source: SignalSource, onSave: (String) -> Unit, onDismiss: () ->
             OutlinedTextField(
                 text,
                 { if (it.text.length <= SignalNames.MAX_LENGTH * 2) text = it },
-                placeholder = { Text(source.name ?: if (source.kind == SignalKind.WIFI) "Hidden network" else "Unnamed device") },
+                placeholder = { Text(source.copy(customName = null).label) },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
@@ -74,7 +76,8 @@ fun RenameSheet(source: SignalSource, onSave: (String) -> Unit, onDismiss: () ->
             )
             if (source.privateAddress) {
                 Text(
-                    "Uses a private address that can change, so the name may not stay with it",
+                    "Changes its address now and then. The app follows it while it stays nearby, " +
+                        "but may not recognise it after it's been away",
                     style = MaterialTheme.typography.bodySmall,
                     color = Blackout.Amber
                 )
@@ -98,7 +101,8 @@ fun RenameSheet(source: SignalSource, onSave: (String) -> Unit, onDismiss: () ->
 /** What it is, so you can tell which one you're naming: kind, maker, its own name if you renamed it. */
 internal fun renameDetail(s: SignalSource): String = listOfNotNull(
     if (s.kind == SignalKind.WIFI) "Wi-Fi" else "Bluetooth",
-    s.vendor?.name,
+    s.vendor?.name ?: s.identity?.maker,
+    s.identity?.takeIf { it.specificity > Identity.MAKER && (s.customName != null || s.name != null) }?.label,
     s.name?.takeIf { s.customName != null }?.let { "Broadcasts “$it”" },
     s.address.takeUnless { s.privateAddress }
 ).joinToString(" · ")

@@ -87,6 +87,7 @@ import app.signalvision.data.BleScanner
 import app.signalvision.data.WifiScanner
 import app.signalvision.log.Recording
 import app.signalvision.signals.Finder
+import app.signalvision.signals.Identity
 import app.signalvision.signals.SignalKind
 import app.signalvision.signals.SignalSource
 import app.signalvision.signals.Suspicion
@@ -287,6 +288,10 @@ private fun suspicionColor(level: Suspicion) = when (level) {
     Suspicion.NONE -> Blackout.Text
 }
 
+/** Who made it, unless the name already says so ("AirPods Pro" needs "Apple", "Apple device" doesn't). */
+internal fun rowDetail(s: SignalSource): String? =
+    s.vendor?.name ?: s.identity?.maker?.takeUnless { s.label.contains(it, ignoreCase = true) }
+
 private fun kindName(s: SignalSource) = listOfNotNull(
     if (s.kind ==
         SignalKind.WIFI
@@ -295,7 +300,9 @@ private fun kindName(s: SignalSource) = listOfNotNull(
     } else {
         "Bluetooth"
     },
-    s.vendor?.name,
+    s.vendor?.name ?: s.identity?.maker,
+    // Named (by you or itself): still say what kind of device it is.
+    s.identity?.takeIf { it.specificity > Identity.MAKER && (s.customName != null || s.name != null) }?.label,
     // Renamed: still say what it calls itself.
     s.name?.takeIf { s.customName != null }
 ).joinToString(" · ")
@@ -350,7 +357,7 @@ internal fun SourceRow(s: SignalSource, onLongClick: (() -> Unit)? = null, onCli
 
                 flagged -> "Camera-like" to color
 
-                else -> (s.vendor?.name ?: band(s.frequencyMhz) ?: if (s.privateAddress) "Private address" else s.address) to
+                else -> (rowDetail(s) ?: band(s.frequencyMhz) ?: if (s.privateAddress) "Private address" else s.address) to
                     Blackout.TextDim
             }
             Text(sub, style = MaterialTheme.typography.bodySmall, color = subColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
