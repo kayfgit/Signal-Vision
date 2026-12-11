@@ -5,6 +5,8 @@
 - The app tells you one thing to do at a time (turn slowly, step aside, walk this way) so the readings it collects are the ones that help most.
 - In 200 simulated searches per radio type, against the old AR method: with Bluetooth, after a minute and a half you are within 1.5 m of the source 75% of the time (was 56%), and the estimate is 0.3 m off (was 1.0 m). With Wi-Fi routers that answer distance pings it's 82% (was 46%) and 0.4 m (was 1.5 m).
 - Ordinary Wi-Fi without distance pings improved less: the arrow is better, but the position guess is about the same or slightly worse, because Android only updates it every 3 seconds.
+- Locate no longer needs the camera: it follows you with the rotation sensor and by counting steps. In the simulation
+  that costs about half a metre of precision on the final estimate, but you get to the source just as often.
 - For Bluetooth and ping-capable Wi-Fi it reaches the theoretical limit for the readings it gets (the Cramér–Rao bound). What's left is set by physics and by Android, not by the maths: walls scatter the signal, and phones have no direction-finding antennas.
 
 ---
@@ -23,7 +25,8 @@ So Locate uses the first three, together.
 
 ## The estimator (`locate/Locator.kt`)
 
-Each reading is stored with where the phone was (ARCore) and which way it faced. Readings are grouped by
+Each reading is stored with where the phone was and which way it faced (from the motion sensors in Locate, from
+ARCore in the AR view, see below). Readings are grouped by
 spot (50 cm squares) and by facing (8 directions).
 
 For a candidate source position, each group should read about
@@ -110,6 +113,59 @@ How it was measured (`app/src/test/java/app/signalvision/locate/`):
 - To run it: `LOCATE_TRIALS=200 ./gradlew :app:testDebugUnitTest --tests '*LocatorBenchmarkTest*' --rerun`.
   The report is written to `app/build/reports/locate-benchmark.md`. A quick 10-trial version runs with every test run
   and fails if the new search stops beating the old one.
+
+## Without the camera (0.16.0)
+
+Locate follows the phone with its motion sensors instead of ARCore (`data/MotionPose.kt`, `locate/StepCounter.kt`):
+
+- **Which way it points**: Android's game rotation vector (gyroscope and accelerometer, no compass, so steel and
+  magnets indoors don't swing it). The body-shadow turns only need this, and it's as good as ARCore's for that.
+- **Where you are**: each step (the bounce in the accelerometer) moves you 65 cm the way the phone points; the phone
+  is held 30 cm in front of you, so it circles you as you turn, like with the camera.
+- Turning on the spot doesn't count as steps; very slow shuffling may be missed.
+
+Measured with the same simulator, adding the errors of step counting: each person's steps are ±12% off the assumed
+length, each step's direction wobbles ±5°, and the heading drifts about 3° a minute. 100 searches per row; medians,
+90th percentile in brackets. Full report: [locate-motion-benchmark.md](locate-motion-benchmark.md).
+
+| Radio | After | Position error, camera → motion | Arrow error, camera → motion | Found within 1.5 m, camera → motion |
+| --- | --- | --- | --- | --- |
+| Bluetooth tag | 30 s | 1.9 m → 2.4 m | 8° → 8° | 32% → 38% |
+| | 90 s | 0.4 m (4.4) → 1.0 m (4.7) | 3° (19°) → 5° (19°) | 71% → 76% |
+| Wi-Fi with round-trip time | 30 s | 0.7 m → 0.8 m | 4° → 4° | 73% → 72% |
+| | 90 s | 0.4 m (1.4) → 0.7 m (2.0) | 2° (9°) → 5° (16°) | 85% → 86% |
+| Wi-Fi, connected | 90 s | 2.6 m (11.1) → 3.1 m (9.7) | 10° (62°) → 11° (81°) | 38% → 37% |
+
+The estimate is a bit less precise (step lengths and heading drift blur where the readings were taken), but the
+arrow is nearly as good and you end up at the source as often: the last metres are found by walking toward it, which
+step counting handles fine. (The step model is itself a model: real phones may count steps worse; see
+DEVICE-TESTING.md LC10–LC11.)
+
+To run it: `LOCATE_TRIALS=100 ./gradlew :app:testDebugUnitTest --tests '*MotionLocateBenchmarkTest*' --rerun`.
+
+## The AR view's glow (0.16.0)
+
+The AR view shows the same estimate as a picture. The locator's belief (every candidate position with its
+probability) becomes a map of the floor plan (`locate/Heat.kt`): the squares that together hold the most likely 50%
+glow at least half-bright, fading to nothing at the 90% line, and the very peak glows brightest. So a confident
+estimate lights a small spot and an unsure one a wide, dim area.
+
+The camera picture is drawn black and white by a shader (`ui/ar/BackgroundRenderer.kt`). For each pixel it takes
+ARCore's depth (how far that pixel's surface is), turns it back into a point in the room with the camera's pose and
+lens, and looks that point up in the map; the likely height (the locator's, give or take at least half a metre)
+fades it above and below. Lit pixels keep their colour, tinted green to yellow. A wall or a person in front of the
+source has its own depth, which lands far from the source in the map, so it stays grey and hides it, like a real
+object would. Phones without depth assume every pixel is as far away as the source: the colour then shows the
+direction, but nothing hides it.
+
+![The glow on a made-up room: plain picture; glow; a pillar in front hides it; an unsure estimate; a phone without depth](glow-preview.png)
+
+The picture above is the app's own shader run on a made-up room (`node tools/glow_preview/render.js` redraws it):
+plain picture, the glow, a pillar in front (it stays grey and hides the router), an unsure estimate (wide and dim),
+and a phone without depth (the pillar can't hide it).
+
+It replaces the surface dots of 0.5–0.15, which coloured mapped points by a separate, simpler fit; the glow now
+always agrees with Locate's arrow.
 
 ## Where the floor is
 

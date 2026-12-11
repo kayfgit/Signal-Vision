@@ -16,7 +16,7 @@ camera-like or destructive, amber for warnings, green for good, plus the signal-
 camera and the map float on translucent black. Screenshot tests render every main screen with sample data
 (`app/src/test/snapshots/images/`), so changes to the look show up in review.
 
-## Features (v0.15.0)
+## Features (v0.16.0)
 
 The app has five tabs.
 
@@ -41,16 +41,19 @@ The app has five tabs.
     show everywhere, including Locate and the signal log.
   - Only sees devices that broadcast their own network or Bluetooth signal; Wi-Fi is limited to ~4 scans per 2 minutes
     by Android (Developer options › "Wi-Fi scan throttling" off makes it faster). The connected network is read every second.
-- **Locate** (ARCore, the second tab): pick a signal and the app points to it with a big arrow, a confidence wedge
-  and a distance, and tells you the one thing to do next: *Turn slowly* (your body blocks the signal when it's behind
-  you, which shows the direction), *Step aside* (so the next turn looks from a new angle), *walk* along the arrow, or
-  *It's here* within about a metre. With Wi-Fi access points that support round-trip-time ranging (802.11mc/az), it
-  also measures the distance directly to 1–2 m. How it works and how accurate it is: [docs/LOCATING.md](docs/LOCATING.md).
-- **AR view** (Locate › AR view): the app maps the room's surfaces as invisible points (densely on phones with ARCore depth;
-  new ones flash briefly as they're found). Pick a signal and walk around: only the surfaces where the signal is
-  strongest light up, glowing brightest at the peak and fading around it. Rippling rings mark the estimated source
-  (an arrow at the screen edge when it's out of view). The glow is *predicted* by a radio model fitted to your readings.
-  - **Layers** (button at the top): switch each on or off. *Signal glow* (the glow above), *Readings* (an orb
+- **Locate** (the second tab, no camera needed): pick a signal and the app points to it with a big arrow, a confidence
+  wedge and a distance, and tells you the one thing to do next: *Turn slowly* (your body blocks the signal when it's
+  behind you, which shows the direction), *Step aside* (so the next turn looks from a new angle), *walk* along the
+  arrow, or *It's here* within about a metre. It follows you with the phone's rotation sensor and by counting your
+  steps. With Wi-Fi access points that support round-trip-time ranging (802.11mc/az), it also measures the distance
+  directly to 1–2 m. How it works and how accurate it is: [docs/LOCATING.md](docs/LOCATING.md).
+- **AR view** (Locate › AR view, ARCore): the camera picture turns black and white and only the place the signal
+  probably comes from keeps its colour, green fading to yellow at the most likely spot. On phones with ARCore depth,
+  every pixel is placed in the room, so a wall, a door or a person in front of the source stays grey and hides it.
+  The coloured area is small when the app is sure and wide when it isn't; the card at the bottom says what to do to
+  sharpen it (the same steps as Locate). Rippling rings mark the most likely spot (an arrow at the screen edge when
+  it's out of view).
+  - **Layers** (button at the top): switch each on or off. *Signal glow* (the colour above), *Readings* (an orb
     where each reading was taken), *Mapped cameras* (OSM cameras and yours as coloured diamonds with type and distance,
     up to 150 m), *Logged signals* (estimated spots from the map's signal log), *IR lights* (the IR/Lens detector run on
     the AR camera picture) and *Cell signal* (mobile network type, operator, dBm and nearby cells).
@@ -147,11 +150,11 @@ To refresh the camera vendor list, follow the instructions at the top of `tools/
 | Signal log database (Room) and the recording service | `log/SignalLogDb.kt`, `log/RecorderService.kt` |
 | Signal log on the map: record button, log sheet, card, heat and estimate layers | `ui/log/SignalLogViewModel.kt`, `ui/log/SignalLogUi.kt`, `ui/map/CameraMapController.kt` |
 | AR maths (world → screen, edge arrows, depth pixel → world), readings along your walk | `ar/ArMath.kt`, `ar/DepthMath.kt`, `ar/SignalTrail.kt` |
-| Locate: Bayesian locator (path loss, body shadow, correlated shadowing, round-trip-time ranges) and the step-by-step guide | `locate/Locator.kt`, `locate/Guide.kt` |
-| Locate screen and its frame loop; Wi-Fi round-trip-time ranging | `ui/locate/LocateScreen.kt`, `ui/locate/LocateState.kt`, `data/RttRanger.kt` |
-| Locate simulator and before/after benchmark | `app/src/test/java/app/signalvision/locate/LocateSim.kt`, `LocatorBenchmarkTest.kt` |
-| AR view's source fit (path-loss fit), dot colours, surface dot store | `ar/SourceModel.kt`, `ar/SignalField.kt`, `ar/SurfaceCloud.kt` |
-| AR view: ARCore session, camera background and surface dots (OpenGL), depth scanning, overlay, signal picker | `ui/ar/ArRenderer.kt`, `ui/ar/BackgroundRenderer.kt`, `ui/ar/PointCloudRenderer.kt`, `ui/ar/SurfaceScanner.kt`, `ui/ar/ArState.kt`, `ui/ar/ArScreen.kt` |
+| Locate: Bayesian locator (path loss, body shadow, correlated shadowing, round-trip-time ranges), its probability map, the step-by-step guide, step counting | `locate/Locator.kt`, `locate/Heat.kt`, `locate/Guide.kt`, `locate/StepCounter.kt` |
+| Locate screen and its pose loop; motion-sensor pose; Wi-Fi round-trip-time ranging | `ui/locate/LocateScreen.kt`, `ui/locate/LocateState.kt`, `data/MotionPose.kt`, `data/RttRanger.kt` |
+| Locate simulator, before/after benchmark, camera vs motion-sensor benchmark | `app/src/test/java/app/signalvision/locate/LocateSim.kt`, `LocatorBenchmarkTest.kt`, `MotionLocateBenchmarkTest.kt` |
+| Path-loss fit used for the map's signal estimates | `ar/SourceModel.kt` |
+| AR view: ARCore session, the glow (black-and-white camera picture, depth, probability map; OpenGL shader), overlay, signal picker | `ui/ar/ArRenderer.kt`, `ui/ar/BackgroundRenderer.kt`, `ui/ar/ArState.kt`, `ui/ar/ArScreen.kt` |
 | Tabs | `ui/NavBar.kt`, `MainActivity.kt` |
 | Camera vendor list (generated, see below) | `app/src/main/assets/vendors.tsv`, `tools/gen_vendors.py` |
 

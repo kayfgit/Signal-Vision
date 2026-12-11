@@ -5,7 +5,7 @@
 - This is a checklist for the next time the phone is connected to the PC: install, run the tests below, and note what happens.
 - Camera scanner: does the TV-remote test light up, do the marks sit on the lights, does blink mode ignore lamps. Known issue: too many reflections get marked.
 - Signal scan: do your own router and devices show up, does anything get flagged by mistake, and does the hot/cold finder lead you to a device.
-- AR and recording: do the AR dots stick to the walls and lead to your router; does recording keep going with the screen off, and does your router's pin on the map land near the real thing.
+- AR and recording: does the AR view's colour land on your router, and do walls and people in front of it hide it; does recording keep going with the screen off, and does your router's pin on the map land near the real thing.
 
 ---
 
@@ -82,7 +82,7 @@ Use a Bluetooth device you can hide (earbuds, a tag, a watch) and, separately, y
 
 | # | Test | Expected |
 | --- | --- | --- |
-| LC1 | Open the tab | Dimmed camera picture, signal picker at the top, *Locate / AR view* switch at the bottom. Android 13+ asks for *Nearby devices* (for Wi-Fi distance pings) |
+| LC1 | Open the tab | Black screen (no camera, no camera permission asked), signal picker at the top, *Locate / AR view* switch at the bottom. Android 13+ asks for *Nearby devices* (for Wi-Fi distance pings) |
 | LC2 | Pick the Bluetooth device, hold the phone in front of you | *Turn slowly* with a ring of 8 segments; a dot marks where you face |
 | LC3 | Turn slowly on the spot | Segments fill as you face each way; a faint arrow and wedge appear; after a full turn it says *Step aside* or shows a distance |
 | LC4 | Follow the instructions until it says *It's here* | Note the time and how far the device really is (goal: within ~1 m most of the time, in about a minute) |
@@ -90,7 +90,9 @@ Use a Bluetooth device you can hide (earbuds, a tag, a watch) and, separately, y
 | LC6 | Have someone move the device while you're at *It's here* | It goes back to an arrow and a distance within a few seconds of walking |
 | LC7 | Pick your own Wi-Fi network | If the router supports round-trip-time ranging, a green *Distance ping* pill shows and it homes in fast. If not, an amber *Updates slowly* pill: it zig-zags (*Walk this way*) instead of asking you to turn |
 | LC8 | Start-over button (top right) | Back to *Turn slowly* with an empty ring |
-| LC9 | Switch to *AR view* and back | The AR overlay (glow, rings, layers) works as before; Locate keeps its readings |
+| LC9 | Switch to *AR view* and back | The camera is asked for the first time; each switch starts the search over (the two measure positions differently) |
+| LC10 | Do a whole search with the phone in your hand, never looking at the camera | Turning and *Step aside* still work: the ring fills as you turn, and a few steps count as stepping aside. Note if steps are missed (slow shuffling) or counted while standing |
+| LC11 | Walk 10 steps in a straight line during *Walk*, then check the distance shown | It drops by about 6 m (steps are assumed to be 65 cm). Note how far off it is |
 
 Report: device and router models, LC4 times and final distances, and whether the *Distance ping* pill appeared.
 
@@ -102,16 +104,16 @@ Tap the second tab, then **AR view** at the bottom. The first time, Android may 
 | --- | --- | --- |
 | A1 | Open the tab | Camera image fills the screen; the top bar shows your connected Wi-Fi network as the signal (or "TAP TO PICK A SIGNAL") |
 | A2 | Hold still, then move slowly | "Move the phone slowly…" hint disappears once tracking starts |
-| A3 | Sweep the camera over walls, floor, furniture | Pale dots flash briefly **on** the surfaces as they're mapped (dense if the phone has depth, sparse otherwise), then fade out |
-| A4 | Walk around the room for ~20 s | Surfaces near where the signal was strongest start to glow; the legend says what's still needed (walk further / step sideways) |
-| A5 | Keep walking around, some of it towards your router | Only a patch glows, brightest (yellow-white) on the surfaces nearest the router and fading to cyan around it; the rest stays invisible. Magenta rings appear at the likely source |
-| A6 | Compare the glow and the rings with where the router really is | Note how far off it is (expect ~1 m with a good walk; worse through thick walls). A router behind a wall gives a wider, softer glow on that wall. Turn away: an edge arrow points back to it |
-| A7 | Layers › Readings | Shows/hides the floating reading orbs where each reading was taken |
-| A8 | Pick a Bluetooth device (switch icon) | The glow goes out and rebuilds for that device; the mapped surfaces are kept |
-| A9 | Broom icon | Readings, glow and rings reset; the mapped surfaces are kept |
-| A10 | Dark room, blank wall, fast shaking | Plain-language hint: too dark / more detail / slow down |
-| A11 | Switch to another tab and back | No crash; camera restarts; dots and readings start fresh (AR coordinates reset) |
-| A12 | Walk around a lot, watch smoothness | No stutter as dots pile up (up to 40,000); note the phone model if it lags |
+| A3 | Pick your router, look around before doing anything | The picture is black and white, nothing coloured yet; the card says *Turn slowly on the spot* |
+| A4 | Turn slowly on the spot once | A wide, faint green area appears on the side of the room where the router is |
+| A5 | Follow the card (step aside, turn again, walk toward the colour) | The coloured area shrinks onto the router, yellow at the most likely spot; rings mark it |
+| A6 | Point the camera at the router, then have someone stand in front of it (or look from behind a wall/door frame) | Phones with depth: the person or wall stays grey, the router's colour shows around them. Phones without depth: the card says walls won't hide the colour |
+| A7 | Compare the yellow spot with where the router really is | Note how far off it is (expect about a metre after a minute of following the card) |
+| A8 | Layers › Readings | Shows/hides the floating reading orbs where each reading was taken |
+| A9 | Pick a Bluetooth device | The colour goes away and builds up again for that device |
+| A10 | Start-over button | Readings and colour reset |
+| A11 | Dark room, blank wall, fast shaking | Plain-language hint: too dark / more detail / slow down |
+| A12 | Switch to another tab and back | No crash; camera restarts; the search starts fresh (AR coordinates reset) |
 | A13 | Phone without ARCore (if you have one) | A message explains AR isn't supported; other tabs work |
 
 ## Recording and signal map checklist
@@ -155,8 +157,8 @@ Outside near a mapped camera (or one you added in 0.7.0) works best.
 
 | # | Test | Expected |
 | --- | --- | --- |
-| L1 | AR tab, layers button (top bar) | "SHOW IN AR" sheet with six switches; surfaces, cameras, logged signals and cell on by default |
-| L2 | Turn "Signal glow" off | Dots and legend disappear; turning it back on starts collecting dots again |
+| L1 | AR tab, layers button (top bar) | "SHOW IN AR" sheet with six switches; signal glow, cameras, logged signals and cell on by default |
+| L2 | Turn "Signal glow" off | The picture is in colour again and the card disappears; turning it back on shows the colour where it was |
 | L3 | Readings on | Orbs where readings were taken (same as the old bubble button) |
 | L4 | Cameras on, stand still a few seconds, then pan around | Status chip goes from "waiting for GPS" to "line up the compass" to "N cameras within 150 m"; diamonds with the camera type and distance appear |
 | L5 | Face a camera you can see | Its diamond is roughly over it. Note how far off (degrees left/right, metres) |
@@ -214,13 +216,16 @@ Outside near a mapped camera (or one you added in 0.7.0) works best.
 | Outdoor fit (exponent, margin, grid, uncertainty discount), heat cell size, hearing range | `ar/SourceModel.kt` (`FitSpec.OUTDOOR`), `log/SourceLocator.kt` |
 | Recording Wi-Fi interval, GPS interval, write interval | `log/RecorderService.kt` |
 | Source fit: path-loss exponent, min readings/spread/sideways/dB range, search margin | `ar/SourceModel.kt` |
-| Dot colour curve (which dBm counts as pale/strong), pre-fit colour radius | `ar/SourceModel.kt` (`displayStrength`), `ar/SignalField.kt` |
-| Dot grid size and max dots; depth samples per frame and depth range; dot size | `ar/SurfaceCloud.kt`, `ui/ar/SurfaceScanner.kt`, `ui/ar/PointCloudRenderer.kt` |
+| Glow: how much of the probability lights up (50% bright, 90% edge), map resolution, height spread | `locate/Heat.kt` |
+| Glow colours, black-and-white level, pulse | the shader in `ui/ar/BackgroundRenderer.kt` |
+| Step detection (bounce threshold, minimum time between steps) and step length | `locate/StepCounter.kt` |
 
 ## Known risks to watch for
 
-- AR glow (0.10.0): if the glowing patch is too big or too small, the knob is `Glow.FALLOFF_DB` (3 dB: how far below
-  the strongest spot a surface still glows). Smaller = tighter spot, larger = wider glow.
+- **AR glow**: if the colour looks shifted from the real objects (above or beside them), the depth-to-room conversion
+  doesn't match this phone's camera. Send a screenshot with the phone model.
+- **Steps without the camera**: very slow shuffling may not count as steps, and swinging the phone may count as one.
+  Locate then thinks you stood still or moved; it mostly matters for *Step aside*.
 
 - AR camera markers rely on the compass: near cars, steel beams or laptops they can swing tens of degrees. The status
   chip warns when compass readings disagree by more than 25°. Knob: `GeoAnchor.HEADING_ALPHA` (smoothing).
@@ -234,9 +239,8 @@ Outside near a mapped camera (or one you added in 0.7.0) works best.
 - **Bluetooth names**: many devices only send their name in a "scan response"; with some phones names appear late or never.
 - **Random Bluetooth addresses**: most phones, watches and earbuds change their address every ~15 minutes, so the same device can show up twice for a while.
 - **Wi-Fi throttling**: with throttling on, the Wi-Fi finder only gets ~4 readings per 2 minutes, too few to be useful. That's an Android limit. The connected network isn't affected.
-- **AR drift**: ARCore tracking can drift on long walks or in featureless spaces; dots may double up or shift slightly.
-- **Dots in the wrong place**: if dots float in mid-air or come out mirrored/rotated, the depth-to-world conversion doesn't match this phone (`ui/ar/SurfaceScanner.kt`). Send a screenshot.
-- **Predicted colours**: the colours come from a simple radio model. Thick walls, metal and bodies can push the source estimate off, sometimes by a lot.
+- **AR drift**: ARCore tracking can drift on long walks or in featureless spaces; the colour may shift slightly.
+- **Predicted colours**: the colour shows where the app *thinks* the source is. Thick walls, metal and bodies can push the estimate off, sometimes by a lot.
 - **GPS indoors / in narrow streets**: fixes worse than 25 m are skipped, so recording may log nothing indoors. That's on purpose (bad positions make bad maps).
 - **Recording killed by the phone**: some brands (Xiaomi, Samsung, Huawei) stop foreground services to save battery. If the notification disappears by itself, allow Signal Vision to run in the background in the battery settings.
 - **Connected-network reading**: Android refreshes the connected network's strength every few seconds on some phones, even though the app asks every second.

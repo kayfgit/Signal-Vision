@@ -4,6 +4,55 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.16.0] - 2026-12-11
+
+**TL;DR**
+- Locate no longer uses the camera. It follows you with the phone's motion sensors and by counting your steps, so it
+  works with the phone in your hand, in the dark, and without the camera permission. In tests it finds things just
+  as often as before; its final guess is about half a metre less precise.
+- The AR view's "signal glow" is new: the camera picture turns black and white and only the place the signal
+  probably comes from stays in colour, green fading to yellow at the most likely spot.
+- On phones that can measure depth, anything in front of the source (a wall, a door, a person) stays grey and hides
+  it, as you'd expect. The coloured area is small when the app is sure and wide when it isn't; the card at the
+  bottom says what to do to sharpen it.
+- The colour needs a few readings first: turn slowly on the spot once, then follow the card. It can't show a
+  direction the instant you open the camera, because a phone can't sense where a radio signal comes from on its own.
+
+### Added
+- `data/MotionPose.kt`: the phone's pose from the game rotation vector (no compass) and counted steps, about 30 times a
+  second. `locate/StepCounter.kt`: step detection from the accelerometer's bounce, and dead reckoning (65 cm steps
+  in the direction the phone points, phone held 30 cm in front of you).
+- `locate/Heat.kt`: the locator's belief as a floor-plan map for the glow (the most likely 50% at least half-bright,
+  fading out at 90%, brightest at the peak), with the likely height and its spread. `LocateEstimate.heat` carries it.
+- The glow shader in `ui/ar/BackgroundRenderer.kt`: black-and-white camera picture; each pixel is placed in the room
+  with ARCore's depth (16-bit, blended in the shader) and the camera's pose and lens, then lit by the map.
+  `DepthMath.fromScreen` is the same maths in Kotlin, tested.
+- `MotionLocateBenchmarkTest` and a step-counting model in the simulator (`MotionModel`: ±12% step length, ±5° per
+  step, ~3°/min heading drift). Results in `docs/locate-motion-benchmark.md` and `docs/LOCATING.md`.
+- `tools/glow_preview/`: renders the app's glow shader on a made-up room in a headless browser
+  (`docs/glow-preview.png`), to check the look without a phone.
+- 13 unit tests (glow map, step counting, screen-to-room maths, camera-free benchmark) and 2 screenshots.
+
+### Changed
+- Locate starts without ARCore and asks for the camera only when you open the AR view. Switching between the two
+  starts the search over (they measure positions differently).
+- The AR view now uses the same locator as Locate (its estimate drives the glow and the rings) instead of its own,
+  simpler fit, so the two always agree. Its card shows Locate's next step ("Turn slowly…", "Take a few steps to the
+  side…", "Walk toward the colour · 2.4 m").
+- `ArLayer.SURFACES` is now `ArLayer.GLOW`.
+
+### Removed
+- The surface dots (0.5–0.15) and their code: `SurfaceCloud`, `SignalField`, `Glow`, `PointCloudRenderer`,
+  `SurfaceScanner`, with their 12 tests (`GlowTest`, `SurfaceCloudTest`, `SignalFieldTest`). The AR screenshot
+  golden was re-recorded for the new card.
+
+### Known limits
+- Phones without ARCore depth can't hide the colour behind walls; the card says so.
+- Step counting is rougher than the camera's tracking: very slow shuffling may be missed, and the simulator's step
+  model is itself an assumption until tested on phones (DEVICE-TESTING LC10–LC11).
+- The glow's height is a soft guess (signal strength says little about height), so it lights a band around the
+  likely height rather than one object.
+
 ## [0.15.0] - 2026-12-11
 
 **TL;DR**
