@@ -109,7 +109,9 @@ data class LocateEstimate(
     /** Most likely strength at 1 m, path-loss exponent and body loss, at the best position. */
     val rssiAt1m: Float,
     val exponent: Float,
-    val bodyLossDb: Float
+    val bodyLossDb: Float,
+    /** Where the source probably is, square by square (for the AR view's glow). */
+    val heat: Heat? = null
 )
 
 /**
@@ -399,6 +401,7 @@ object LocatorMath {
         val pz = ArrayList<Double>()
         val py = ArrayList<Double>()
         val pw = ArrayList<Double>()
+        val ps = ArrayList<Double>() // the side of the square each point stands for
         val coarseArea = ln(step * step)
         for (i in coarse.indices) {
             if (i in refineIdx) continue
@@ -406,6 +409,7 @@ object LocatorMath {
             pz += z0 + (i % nz) * step
             py += midH
             pw += coarse[i] + coarseArea
+            ps += step
         }
         val div = spec.fineDivisions
         val fs = step / div
@@ -439,6 +443,7 @@ object LocatorMath {
                     px += x
                     pz += z
                     py += wy / sum
+                    ps += fs
                     pw += mx + ln(sum / hs.size) + fineArea + prep.logPrior(x, z)
                 }
             }
@@ -545,7 +550,8 @@ object LocatorMath {
             ranges = ranges.size,
             rssiAt1m = bestParams[0].toFloat(),
             exponent = (bestParams[1] * ln(10.0) / 10.0).toFloat(),
-            bodyLossDb = bestParams[2].toFloat()
+            bodyLossDb = bestParams[2].toFloat(),
+            heat = Heat.from(px.toDoubleArray(), pz.toDoubleArray(), py.toDoubleArray(), ps.toDoubleArray(), wt)
         )
     }
 
