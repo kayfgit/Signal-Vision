@@ -1,5 +1,7 @@
 package app.signalvision.signals
 
+import kotlin.math.abs
+
 enum class SignalKind { WIFI, BLE }
 
 /** One sighting of a Wi-Fi network or Bluetooth device. Times are milliseconds since boot. */
@@ -15,7 +17,9 @@ data class Observation(
     /** Advertised transmit power (Bluetooth), dBm. */
     val txPower: Int? = null,
     /** Bluetooth only: false for random addresses, null when the phone can't tell. */
-    val addressIsPublic: Boolean? = null
+    val addressIsPublic: Boolean? = null,
+    /** Bluetooth only: the parsed advertisement, for [DeviceIdentifier]. */
+    val advert: Advert? = null
 )
 
 data class RssiSample(val timeMs: Long, val rssi: Int)
@@ -39,17 +43,26 @@ data class SignalSource(
     /** The Wi-Fi network this phone is connected to. */
     val connected: Boolean = false,
     /** A name you gave it ([SignalNames]); shown instead of [name]. */
-    val customName: String? = null
+    val customName: String? = null,
+    /** Bluetooth: what its advertisement says it is ([DeviceIdentifier]). */
+    val identity: Identity? = null,
+    /** How many times it changed its private address while the app kept following it. */
+    val addressChanges: Int = 0
 )
 
 /**
  * Collects sightings from the Wi-Fi and Bluetooth scanners, smooths signal strength, keeps a short
  * history for the hot/cold finder and forgets sources that disappear. Kept in memory only.
  * Thread-safe: scanners report from their own threads.
+ *
+ * Bluetooth devices with private addresses switch to a new random address every so often. When a new
+ * one appears just as one that sends the same kind of advertisement goes quiet, at about the same
+ * strength, and nothing else fits, it's taken to be the same device: it keeps the first id (so your
+ * name for it, the finder and Locate stay on it) and only its [SignalSource.address] changes.
  */
-class SignalStore(private val vendors: VendorDb) {
+class SignalStore(private val vendors: VendorDb, private val makers: Makers = Makers.EMPTY) {
 
-    private class Entry(val kind: SignalKind, val address: String, firstSeenMs: Long) {
+    private class Entry(val kind: SignalKind, var address: String, firstSeenMs: Long) {
         var name: String? = null
         var vendor: Vendor? = null
         var assessment: Assessment = Assessment.NONE
@@ -61,9 +74,23 @@ class SignalStore(private val vendors: VendorDb) {
         var txPower: Int? = null
         var privateAddress = false
         val history = ArrayDeque<RssiSample>()
+        var identity: Identity? = null
+
+        /** Every advertisement fingerprint it has sent (devices take turns sending different messages). */
+        val fingerprints = HashSet<String>()
+
+        /** May be a device that just changed its address ([SignalStore] class comment). */
+        var mayRotate = false
+        var addressChanges = 0
     }
 
     private val entries = LinkedHashMap<String, Entry>()
+
+    /** Ids of addresses that turned out to be a device already known under another id. */
+    private val aliases = HashMap<String, String>()
+
+    /** New Bluetooth devices waiting to be checked against ones that just went quiet. */
+    private val pending = LinkedHashSet<String>()
     private var connectedAddress: String? = null
 
     /** The BSSID of the Wi-Fi network the phone is connected to, or null. */
@@ -76,7 +103,9 @@ class SignalStore(private val vendors: VendorDb) {
     @Synchronized
     fun add(o: Observation): Boolean {
         val address = Mac.normalize(o.address) ?: return false
-        val id = idOf(o.kind, address)
+        val direct = idOf(o.kind, address)
+        val id = aliases[direct] ?: direct
+        val isNew = id !in entries
         val e = entries.getOrPut(id) { Entry(o.kind, address, o.timeMs) }
         // Wi-Fi results are cached by the system and re-read; only newer ones count.
         if (o.timeMs <= e.lastSeenMs) return false
@@ -100,7 +129,88 @@ class SignalStore(private val vendors: VendorDb) {
             e.vendor = vendor
             e.assessment = CameraHeuristics.assess(name, vendor)
         }
+        if (o.kind == SignalKind.BLE) {
+            DeviceIdentifier.identify(o.advert, makers)?.let { found ->
+                e.fingerprints += found.fingerprint
+                if (e.identity.let { it == null || found.specificity >= it.specificity }) e.identity = found
+            }
+            // Public addresses never change; with no word from the phone (before Android 15), any might.
+            e.mayRotate = o.addressIsPublic != true
+            if (isNew && e.mayRotate) pending += id
+        }
+        if (pending.isNotEmpty()) linkPending(o.timeMs)
         return true
+    }
+
+    /** The id a sighting is filed under: its own, or that of the device it was found to be. */
+    @Synchronized
+    fun idFor(o: Observation): String? {
+        val direct = idOf(o.kind, Mac.normalize(o.address) ?: return null)
+        return aliases[direct] ?: direct
+    }
+
+    /**
+     * Joins each new Bluetooth device that has been around for [LINK_CONFIRM_MS] to the one it replaced,
+     * if exactly one fits: it went quiet as the new one started (within [LINK_MAX_GAP_MS]) and stayed quiet,
+     * sent a fingerprint the new one also sent, was heard at a similar strength ([LINK_MAX_RSSI_DB]) and
+     * not at the edge of range ([LINK_MIN_RSSI], where devices come and go anyway), and no other newcomer
+     * fits it too.
+     */
+    private fun linkPending(nowMs: Long) {
+        val ready = pending.filter { id -> entries[id]?.let { nowMs - it.firstSeenMs >= LINK_CONFIRM_MS } ?: true }
+        if (ready.isEmpty()) return
+        pending.removeAll(ready.toSet())
+        val newcomers = ready.mapNotNull { id -> entries[id]?.let { id to it } }
+        for ((newId, b) in newcomers) {
+            if (newId !in entries) continue
+            val olds = candidatesFor(newId, b)
+            if (olds.size != 1) continue
+            val (oldId, a) = olds.single()
+            // Another newcomer that fits the same old device makes it a guess.
+            val rivals = (newcomers.map { it.first } + pending).count { other ->
+                other != newId && entries[other]?.let { o -> candidatesFor(other, o).any { it.first == oldId } } == true
+            }
+            if (rivals > 0) continue
+            merge(oldId, a, newId, b)
+        }
+    }
+
+    private fun candidatesFor(newId: String, b: Entry): List<Pair<String, Entry>> {
+        if (b.fingerprints.isEmpty() || b.smoothed.isNaN()) return emptyList()
+        return entries.filter { (id, a) ->
+            id != newId && a.kind == SignalKind.BLE && a.mayRotate && !a.smoothed.isNaN() &&
+                a.lastSeenMs <= b.firstSeenMs + LINK_OVERLAP_MS &&
+                b.firstSeenMs - a.lastSeenMs <= LINK_MAX_GAP_MS &&
+                a.smoothed >= LINK_MIN_RSSI &&
+                abs(a.smoothed - b.smoothed) <= LINK_MAX_RSSI_DB &&
+                a.fingerprints.any { it in b.fingerprints }
+        }.map { it.key to it.value }
+    }
+
+    /** [b] (new address) is [a] (old one): keep [a]'s id and history, take [b]'s address and readings. */
+    private fun merge(oldId: String, a: Entry, newId: String, b: Entry) {
+        a.address = b.address
+        for (s in b.history) {
+            a.smoothed += (s.rssi - a.smoothed) * BLE_SMOOTHING
+            a.history.addLast(s)
+        }
+        while (a.history.isNotEmpty() && a.history.first().timeMs < b.lastSeenMs - HISTORY_MS) a.history.removeFirst()
+        a.rssi = b.rssi
+        a.lastSeenMs = maxOf(a.lastSeenMs, b.lastSeenMs)
+        b.txPower?.let { a.txPower = it }
+        a.privateAddress = b.privateAddress
+        a.fingerprints += b.fingerprints
+        b.identity?.let { found -> if (a.identity.let { it == null || found.specificity >= it.specificity }) a.identity = found }
+        val name = b.name ?: a.name
+        val vendor = b.vendor ?: a.vendor
+        if (name != a.name || vendor != a.vendor) {
+            a.name = name
+            a.vendor = vendor
+            a.assessment = CameraHeuristics.assess(name, vendor)
+        }
+        a.addressChanges++
+        entries.remove(newId)
+        aliases[newId] = oldId
     }
 
     /** Adds sightings; returns the ones that counted. */
@@ -110,6 +220,9 @@ class SignalStore(private val vendors: VendorDb) {
     @Synchronized
     fun snapshot(nowMs: Long): List<SignalSource> {
         entries.values.removeAll { nowMs - it.lastSeenMs > staleAfter(it.kind) }
+        aliases.values.retainAll(entries.keys)
+        pending.retainAll(entries.keys)
+        if (pending.isNotEmpty()) linkPending(nowMs)
         return entries.map { (id, e) -> toSource(id, e) }.sortedByDescending { it.smoothedRssi }
     }
 
@@ -131,7 +244,9 @@ class SignalStore(private val vendors: VendorDb) {
         frequencyMhz = e.frequencyMhz,
         txPower = e.txPower,
         privateAddress = e.privateAddress,
-        connected = e.kind == SignalKind.WIFI && e.address == connectedAddress
+        connected = e.kind == SignalKind.WIFI && e.address == connectedAddress,
+        identity = e.identity,
+        addressChanges = e.addressChanges
     )
 
     /** The latest reading of one source, or null. */
@@ -143,7 +258,11 @@ class SignalStore(private val vendors: VendorDb) {
     fun history(id: String): List<RssiSample> = entries[id]?.history?.toList().orEmpty()
 
     @Synchronized
-    fun clear() = entries.clear()
+    fun clear() {
+        entries.clear()
+        aliases.clear()
+        pending.clear()
+    }
 
     companion object {
         const val BLE_SMOOTHING = 0.3f
@@ -159,5 +278,17 @@ class SignalStore(private val vendors: VendorDb) {
         fun staleAfter(kind: SignalKind) = if (kind == SignalKind.WIFI) WIFI_STALE_MS else BLE_STALE_MS
 
         fun idOf(kind: SignalKind, address: String) = "${kind.name}:$address"
+
+        /** How long a new Bluetooth device is watched before deciding whether it's a known one under a new address. */
+        const val LINK_CONFIRM_MS = 2_500L
+
+        /** The old address must have gone quiet at most this long before the new one appeared... */
+        const val LINK_MAX_GAP_MS = 6_000L
+
+        /** ...or this long after (scan results can arrive slightly out of order). */
+        const val LINK_OVERLAP_MS = 1_000L
+
+        const val LINK_MAX_RSSI_DB = 10f
+        const val LINK_MIN_RSSI = -88f
     }
 }

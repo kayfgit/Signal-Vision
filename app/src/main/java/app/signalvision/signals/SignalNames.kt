@@ -23,6 +23,6 @@ object SignalNames {
     }
 }
 
-/** The name to show: yours, else the one it broadcasts, else what kind of thing it is. */
+/** The name to show: yours, else the one it broadcasts, else what its advertisement says it is, else its kind. */
 val SignalSource.label: String
-    get() = customName ?: name ?: if (kind == SignalKind.WIFI) "Hidden network" else "Unnamed device"
+    get() = customName ?: name ?: identity?.label ?: if (kind == SignalKind.WIFI) "Hidden network" else "Unnamed device"

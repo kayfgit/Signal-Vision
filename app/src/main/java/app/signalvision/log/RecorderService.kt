@@ -19,10 +19,8 @@ import app.signalvision.MainActivity
 import app.signalvision.R
 import app.signalvision.data.LocationTracker
 import app.signalvision.data.WifiScanner
-import app.signalvision.signals.Mac
 import app.signalvision.signals.Observation
 import app.signalvision.signals.SignalHub
-import app.signalvision.signals.SignalStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -74,7 +72,7 @@ class RecorderService : Service() {
     private var running = false
 
     private val listener: (Observation) -> Unit = { o ->
-        val src = hub.store.source(SignalStore.idOf(o.kind, normalized(o)))
+        val src = hub.store.idFor(o)?.let(hub.store::source)
         val now = SystemClock.elapsedRealtime()
         synchronized(recorder) { recorder.offer(o, src, fix(location.location.value), now, System.currentTimeMillis()) }
     }
@@ -157,8 +155,6 @@ class RecorderService : Service() {
         Recording.mutable.value = Recording.State()
         super.onDestroy()
     }
-
-    private fun normalized(o: Observation) = Mac.normalize(o.address) ?: o.address
 
     private fun fix(l: Location?): SampleGate.Fix? = l?.let {
         SampleGate.Fix(

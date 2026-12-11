@@ -14,6 +14,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.core.util.size
+import app.signalvision.signals.Advert
 import app.signalvision.signals.Observation
 import app.signalvision.signals.SignalKind
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -117,7 +118,8 @@ class BleScanner(context: Context, private val onResult: (Observation) -> Unit) 
             timeMs = r.timestampNanos / 1_000_000, // nanoseconds since boot
             companyIds = ids,
             txPower = record?.txPowerLevel?.takeIf { it != Int.MIN_VALUE && it != 127 },
-            addressIsPublic = public
+            addressIsPublic = public,
+            advert = Advert.parse(record?.bytes)
         )
     }
 }

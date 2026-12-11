@@ -22,7 +22,11 @@ class SignalHub private constructor(context: Context) {
         app.assets.open("vendors.tsv").bufferedReader().use { VendorDb.parse(it.readText()) }
     }.getOrDefault(VendorDb.EMPTY)
 
-    val store = SignalStore(vendors)
+    private val makers = runCatching {
+        app.assets.open("bt_makers.tsv").bufferedReader().use { Makers.parse(it.readText()) }
+    }.getOrDefault(Makers.EMPTY)
+
+    val store = SignalStore(vendors, makers)
 
     private val listeners = CopyOnWriteArrayList<(Observation) -> Unit>()
     private val wifi = WifiScanner(
