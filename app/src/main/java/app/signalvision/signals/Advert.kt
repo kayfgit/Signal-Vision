@@ -41,7 +41,7 @@ class Advert(
                 when (type) {
                     0x01 -> if (n >= 1) flags = bytes[start].toInt() and 0xFF
                     0x02, 0x03 -> for (j in start until end - 1 step 2) uuids += u16(bytes, j)
-                    0x08, 0x09 -> if (n > 0) name = String(bytes, start, n, Charsets.UTF_8).trim { it <= ' ' }.ifEmpty { null } ?: name
+                    0x08, 0x09 -> if (n > 0) name = String(bytes, start, n, Charsets.UTF_8).trim('\u0000').trim().ifEmpty { null } ?: name
                     0x0A -> if (n >= 1) tx = bytes[start].toInt()
                     0x16 -> if (n >= 2) serviceData[u16(bytes, start)] = bytes.copyOfRange(start + 2, end)
                     0x19 -> if (n >= 2) appearance = u16(bytes, start)

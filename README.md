@@ -16,7 +16,7 @@ camera-like or destructive, amber for warnings, green for good, plus the signal-
 camera and the map float on translucent black. Screenshot tests render every main screen with sample data
 (`app/src/test/snapshots/images/`), so changes to the look show up in review.
 
-## Features (v0.13.1)
+## Features (v0.14.0)
 
 The app has five tabs.
 
@@ -26,9 +26,12 @@ The app has five tabs.
   - Flags signals from camera makers (by MAC prefix or Bluetooth company ID) and camera-like names
     (setup networks such as `Tapo_Cam_…`, `IPC365-…`, `EZVIZ_…`, `GW_AP_…`).
   - Tap a signal for the hot/cold finder: gauge, ticks that speed up as you get closer, warmer/colder, rough distance.
+  - Unnamed Bluetooth devices show what they broadcast about themselves: AirPods and Beats models, AirTags and other
+    trackers (Samsung, Tile, Chipolo, Pebblebee, Find Hub), Apple Watch, the device type, or at least the maker.
+  - Devices that switch to a new private address are usually followed under the same entry while they stay nearby,
+    as long as nothing else nearby looks the same.
   - Name signals ("My watch") from the pencil in the finder or by long-pressing a row; names are saved on the phone and
-    show everywhere, including Locate and the signal log. Devices with a private address may change it, and the name
-    won't follow.
+    show everywhere, including Locate and the signal log.
   - Only sees devices that broadcast their own network or Bluetooth signal; Wi-Fi is limited to ~4 scans per 2 minutes
     by Android (Developer options › "Wi-Fi scan throttling" off makes it faster). The connected network is read every second.
 - **Locate** (ARCore, the second tab): pick a signal and the app points to it with a big arrow, a confidence wedge
@@ -131,6 +134,7 @@ To refresh the camera vendor list, follow the instructions at the top of `tools/
 | Wi-Fi and Bluetooth LE scanning (Android) | `data/WifiScanner.kt`, `data/BleScanner.kt` |
 | Signal scan screen and finder | `ui/signals/SignalsViewModel.kt`, `ui/signals/SignalsScreen.kt` |
 | Names you give signals: tidying, labels, the rename sheet | `signals/SignalNames.kt`, `ui/signals/RenameSheet.kt` |
+| Bluetooth advertisement parsing, device identification, Bluetooth maker list | `signals/Advert.kt`, `signals/DeviceIdentifier.kt`, `assets/bt_makers.tsv` (`tools/gen_bt_makers.py`) |
 | One set of scanners shared by the screens and the recorder | `signals/SignalHub.kt` |
 | Which readings to log, GPS → local metres, 4 m heat cells, outdoor source estimate | `log/SampleGate.kt`, `log/SampleRecorder.kt`, `log/LocalFrame.kt`, `log/SourceLocator.kt` |
 | Signal log database (Room) and the recording service | `log/SignalLogDb.kt`, `log/RecorderService.kt` |
@@ -163,6 +167,9 @@ Gradle 9.9 / AGP 9.5. Native Kotlin was chosen because later steps need low-leve
 - The AR cell layer reads the signal strength the phone's modem already reports, in memory only.
 - Extras › Ultrasound analyses microphone audio in memory, about 85 ms at a time, and never records or sends it.
   The microphone is only on while that section is open. The SDR only receives.
+- Device identification uses formats documented by [furiousMAC/continuity](https://github.com/furiousMAC/continuity),
+  [OpenPods](https://github.com/adolfintel/OpenPods) and [AirGuard](https://github.com/seemoo-lab/AirGuard); only
+  the facts (message types, model numbers, UUIDs) are used, no code.
 - Vendor data: IEEE MAC registry via [oui-data](https://github.com/silverwind/oui-data) (BSD-2-Clause) and Bluetooth SIG
   company IDs via [bluetooth-numbers](https://github.com/koenvervloesem/bluetooth-numbers-database) (MIT).
 - Camera data © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/).

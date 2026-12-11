@@ -63,9 +63,11 @@ The app opens on the **SIGNALS** tab. Allow location and "Nearby devices".
 | S11 | **Name a signal**: open an "Unnamed device" in the finder, tap the pencil, type "My watch", Save | Header shows "My watch"; the list row too |
 | S12 | Long-press another row, rename it; then reopen it and tap "Remove name" | Name shows, then the original name comes back |
 | S13 | Close the app fully and reopen | Names are still there (for devices that kept their address) |
-| S14 | Rename a device the sheet says uses a private address, wait 15–20 minutes | It may reappear as a new unnamed row: expected, the device changed its address |
+| S14 | Rename a device the sheet says changes its address, keep it nearby for 20–30 minutes | It keeps your name (the app followed it across the change). If it reappears as a new row, note what it was and whether a look-alike was nearby |
 | S15 | Locate tab › target bar › pencil next to the current signal | Same rename sheet; the target bar shows the new name |
 | S16 | Map tab, zoom in on an area with mapped cameras | Dots are coloured by type (blue fixed, purple dome, red PTZ, yellow ALPR, orange speed, green guard, grey unknown), not black |
+| S17 | Signals list with AirPods, an Apple Watch, an AirTag or a Samsung/Tile tracker nearby | Rows say "AirPods Pro", "Apple Watch", "AirTag"… instead of "Unnamed device"; other phones say "Apple device" or their maker. Note any that are wrong |
+| S18 | Open your AirPods case near the phone | "AirPods …" with the right model appears within a few seconds |
 
 ## Locate checklist
 
