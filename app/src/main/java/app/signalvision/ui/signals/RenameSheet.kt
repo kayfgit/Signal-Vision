@@ -33,6 +33,7 @@ import app.signalvision.signals.SignalKind
 import app.signalvision.signals.SignalNames
 import app.signalvision.signals.SignalSource
 import app.signalvision.signals.label
+import app.signalvision.signals.makerName
 import app.signalvision.ui.common.PrimaryButton
 import app.signalvision.ui.common.QuietButton
 import app.signalvision.ui.common.Sheet
@@ -101,7 +102,7 @@ fun RenameSheet(source: SignalSource, onSave: (String) -> Unit, onDismiss: () ->
 /** What it is, so you can tell which one you're naming: kind, maker, its own name if you renamed it. */
 internal fun renameDetail(s: SignalSource): String = listOfNotNull(
     if (s.kind == SignalKind.WIFI) "Wi-Fi" else "Bluetooth",
-    s.vendor?.name ?: s.identity?.maker,
+    s.makerName,
     s.identity?.takeIf { it.specificity > Identity.MAKER && (s.customName != null || s.name != null) }?.label,
     s.name?.takeIf { s.customName != null }?.let { "Broadcasts “$it”" },
     s.address.takeUnless { s.privateAddress }

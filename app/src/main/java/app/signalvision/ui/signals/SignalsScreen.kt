@@ -93,6 +93,7 @@ import app.signalvision.signals.SignalSource
 import app.signalvision.signals.Suspicion
 import app.signalvision.signals.Trend
 import app.signalvision.signals.label
+import app.signalvision.signals.makerName
 import app.signalvision.ui.common.Notice
 import app.signalvision.ui.common.RoundButton
 import app.signalvision.ui.common.ScreenHeader
@@ -138,6 +139,7 @@ fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit) {
     val filter by vm.filter.collectAsStateWithLifecycle()
     val finder by vm.finder.collectAsStateWithLifecycle()
     var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var detailsOpen by rememberSaveable { mutableStateOf(false) }
     val renaming = renamingId?.let { id -> sources.find { it.id == id } ?: finder?.source?.takeIf { it.id == id } }
 
     fun open(action: String) = context.startActivitySafely(Intent(action))
@@ -164,6 +166,9 @@ fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit) {
                     }
                 }
             ) {
+                IconButton(onClick = { detailsOpen = true }) {
+                    Icon(Icons.Outlined.Info, "Everything about this signal", tint = Blackout.TextDim)
+                }
                 IconButton(onClick = { renamingId = f.source.id }) {
                     Icon(Icons.Outlined.Edit, "Name this signal", tint = Blackout.TextDim)
                 }
@@ -214,6 +219,7 @@ fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit) {
     }
 
     renaming?.let { s -> RenameSheet(s, onSave = { vm.rename(s.id, it) }, onDismiss = { renamingId = null }) }
+    finder?.source?.takeIf { detailsOpen && selectedId != null }?.let { s -> DetailsSheet(s, onDismiss = { detailsOpen = false }) }
 }
 
 @Composable
@@ -288,9 +294,16 @@ private fun suspicionColor(level: Suspicion) = when (level) {
     Suspicion.NONE -> Blackout.Text
 }
 
-/** Who made it, unless the name already says so ("AirPods Pro" needs "Apple", "Apple device" doesn't). */
-internal fun rowDetail(s: SignalSource): String? =
-    s.vendor?.name ?: s.identity?.maker?.takeUnless { s.label.contains(it, ignoreCase = true) }
+/**
+ * The one detail under a row's name. Bluetooth: who made it, unless the name already says so ("AirPods Pro" needs
+ * "Apple", "Apple device" doesn't). Wi-Fi: the router it shares, its model or maker, and the band.
+ */
+internal fun rowDetail(s: SignalSource): String? {
+    val maker = s.makerName?.takeUnless { s.label.contains(it, ignoreCase = true) }
+    if (s.kind == SignalKind.BLE) return maker
+    val what = s.sameRouterAs?.let { "Same router as $it" } ?: s.network?.wpsDevice?.model?.takeUnless { it == s.label } ?: maker
+    return listOfNotNull(what, band(s.frequencyMhz)).joinToString(" · ").ifEmpty { null }
+}
 
 private fun kindName(s: SignalSource) = listOfNotNull(
     if (s.kind ==
@@ -300,20 +313,12 @@ private fun kindName(s: SignalSource) = listOfNotNull(
     } else {
         "Bluetooth"
     },
-    s.vendor?.name ?: s.identity?.maker,
+    s.makerName,
     // Named (by you or itself): still say what kind of device it is.
     s.identity?.takeIf { it.specificity > Identity.MAKER && (s.customName != null || s.name != null) }?.label,
     // Renamed: still say what it calls itself.
     s.name?.takeIf { s.customName != null }
 ).joinToString(" · ")
-
-private fun band(mhz: Int?) = when (mhz) {
-    null -> null
-    in 2400..2500 -> "2.4 GHz"
-    in 4900..5900 -> "5 GHz"
-    in 5925..7125 -> "6 GHz"
-    else -> "$mhz MHz"
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
