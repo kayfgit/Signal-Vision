@@ -10,10 +10,13 @@ import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
+import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import app.signalvision.signals.Observation
 import app.signalvision.signals.SignalKind
+import app.signalvision.signals.WifiElement
+import app.signalvision.signals.WifiRaw
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -157,11 +160,49 @@ class WifiScanner(
     private fun toObservation(r: ScanResult) = Observation(
         kind = SignalKind.WIFI,
         address = r.BSSID.orEmpty(),
-        name = r.SSID?.takeIf { it.isNotBlank() && it != "<unknown ssid>" },
+        name = r.SSID?.takeIf { it.isNotBlank() && it != "<unknown ssid>" && it.any { c -> c != '\u0000' } },
         rssi = r.level,
         timeMs = r.timestamp / 1000, // microseconds since boot
-        frequencyMhz = r.frequency
+        frequencyMhz = r.frequency,
+        wifi = details(r)
     )
+
+    @SuppressLint("InlinedApi") // the newer width and standard constants are plain numbers, fine on older Android
+    private fun details(r: ScanResult): WifiRaw {
+        val width = when (r.channelWidth) {
+            ScanResult.CHANNEL_WIDTH_20MHZ -> 20
+            ScanResult.CHANNEL_WIDTH_40MHZ -> 40
+            ScanResult.CHANNEL_WIDTH_80MHZ -> 80
+            ScanResult.CHANNEL_WIDTH_160MHZ, ScanResult.CHANNEL_WIDTH_80MHZ_PLUS_MHZ -> 160
+            ScanResult.CHANNEL_WIDTH_320MHZ -> 320
+            else -> null
+        }
+        var generation: Int? = null
+        var elements: List<WifiElement> = emptyList()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            generation = when (r.wifiStandard) {
+                ScanResult.WIFI_STANDARD_11N -> 4
+                ScanResult.WIFI_STANDARD_11AC -> 5
+                ScanResult.WIFI_STANDARD_11AX -> 6
+                ScanResult.WIFI_STANDARD_11BE -> 7
+                else -> null
+            }
+            elements = runCatching {
+                r.informationElements.map { e ->
+                    val buf = e.bytes.duplicate()
+                    WifiElement(e.id, e.idExt, ByteArray(buf.remaining()).also { buf.get(it) })
+                }
+            }.getOrDefault(emptyList())
+        }
+        return WifiRaw(
+            capabilities = r.capabilities,
+            widthMhz = width,
+            wifiGeneration = generation,
+            rttResponder = r.is80211mcResponder,
+            passpoint = r.isPasspointNetwork,
+            elements = elements
+        )
+    }
 
     companion object {
         const val LINK_POLL_MS = 1_000L

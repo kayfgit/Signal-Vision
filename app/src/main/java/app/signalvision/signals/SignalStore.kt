@@ -19,7 +19,9 @@ data class Observation(
     /** Bluetooth only: false for random addresses, null when the phone can't tell. */
     val addressIsPublic: Boolean? = null,
     /** Bluetooth only: the parsed advertisement, for [DeviceIdentifier]. */
-    val advert: Advert? = null
+    val advert: Advert? = null,
+    /** Wi-Fi scan results only: security, capabilities and the beacon's information elements. */
+    val wifi: WifiRaw? = null
 )
 
 data class RssiSample(val timeMs: Long, val rssi: Int)
@@ -47,7 +49,13 @@ data class SignalSource(
     /** Bluetooth: what its advertisement says it is ([DeviceIdentifier]). */
     val identity: Identity? = null,
     /** How many times it changed its private address while the app kept following it. */
-    val addressChanges: Int = 0
+    val addressChanges: Int = 0,
+    /** Who made it: from its advertisement or WPS info, else the registered owner of its address. */
+    val maker: String? = null,
+    /** Wi-Fi: security, setup info, load and capabilities from its scan result. */
+    val network: NetworkDetails? = null,
+    /** A hidden Wi-Fi network whose address is next to a named one's: probably the same router (that name). */
+    val sameRouterAs: String? = null
 )
 
 /**
@@ -60,7 +68,12 @@ data class SignalSource(
  * strength, and nothing else fits, it's taken to be the same device: it keeps the first id (so your
  * name for it, the finder and Locate stay on it) and only its [SignalSource.address] changes.
  */
-class SignalStore(private val vendors: VendorDb, private val makers: Makers = Makers.EMPTY) {
+class SignalStore(
+    private val vendors: VendorDb,
+    private val makers: Makers = Makers.EMPTY,
+    /** The MAC registry loads in the background; until then this gives [MacMakers.EMPTY]. */
+    private val macMakers: () -> MacMakers = { MacMakers.EMPTY }
+) {
 
     private class Entry(val kind: SignalKind, var address: String, firstSeenMs: Long) {
         var name: String? = null
@@ -82,6 +95,7 @@ class SignalStore(private val vendors: VendorDb, private val makers: Makers = Ma
         /** May be a device that just changed its address ([SignalStore] class comment). */
         var mayRotate = false
         var addressChanges = 0
+        var network: NetworkDetails? = null
     }
 
     private val entries = LinkedHashMap<String, Entry>()
@@ -124,10 +138,14 @@ class SignalStore(private val vendors: VendorDb, private val makers: Makers = Ma
         val macVendor = if (randomBle) null else vendors.byMac(address)
         val companyVendor = o.companyIds.firstNotNullOfOrNull { vendors.byCompanyId(it) }
         val vendor = listOfNotNull(macVendor, companyVendor).minByOrNull { it.category.ordinal } ?: e.vendor
-        if (name != e.name || vendor != e.vendor || e.assessment === Assessment.NONE) {
+        // The connected-network poll carries no scan details: keep the last ones.
+        val saidCamera = e.network.saysCamera()
+        if (o.kind == SignalKind.WIFI) NetworkDetails.parse(o.wifi, e.frequencyMhz, macMakers())?.let { e.network = it }
+        val saysCamera = e.network.saysCamera()
+        if (name != e.name || vendor != e.vendor || saysCamera != saidCamera || e.assessment === Assessment.NONE) {
             e.name = name
             e.vendor = vendor
-            e.assessment = CameraHeuristics.assess(name, vendor)
+            e.assessment = CameraHeuristics.assess(name, vendor, saysCamera)
         }
         if (o.kind == SignalKind.BLE) {
             DeviceIdentifier.identify(o.advert, makers)?.let { found ->
@@ -206,7 +224,7 @@ class SignalStore(private val vendors: VendorDb, private val makers: Makers = Ma
         if (name != a.name || vendor != a.vendor) {
             a.name = name
             a.vendor = vendor
-            a.assessment = CameraHeuristics.assess(name, vendor)
+            a.assessment = CameraHeuristics.assess(name, vendor, a.network.saysCamera())
         }
         a.addressChanges++
         entries.remove(newId)
@@ -223,14 +241,37 @@ class SignalStore(private val vendors: VendorDb, private val makers: Makers = Ma
         aliases.values.retainAll(entries.keys)
         pending.retainAll(entries.keys)
         if (pending.isNotEmpty()) linkPending(nowMs)
-        return entries.map { (id, e) -> toSource(id, e) }.sortedByDescending { it.smoothedRssi }
+        val routers = sameRouter()
+        return entries.map { (id, e) -> toSource(id, e, routers[id]) }.sortedByDescending { it.smoothedRssi }
+    }
+
+    /**
+     * Hidden networks next to a named one on the same router, by address: routers give each network they
+     * broadcast an address that differs from the main one only in the last digits, or in the "made-up" bit
+     * of the first byte. Hidden id -> the named network's name.
+     */
+    private fun sameRouter(): Map<String, String> {
+        val named = entries.values.filter { it.kind == SignalKind.WIFI && it.name != null }
+        if (named.isEmpty()) return emptyMap()
+        val out = HashMap<String, String>()
+        for ((id, e) in entries) {
+            if (e.kind != SignalKind.WIFI || e.name != null) continue
+            val near = named.mapNotNull { n -> routerDistance(e.address, n.address)?.let { it to n } }.minByOrNull { it.first }
+            near?.second?.name?.let { out[id] = it }
+        }
+        return out
     }
 
     /** One source by id, or null if it isn't known (or was dropped). */
     @Synchronized
-    fun source(id: String): SignalSource? = entries[id]?.let { toSource(id, it) }
+    fun source(id: String): SignalSource? = entries[id]?.let { toSource(id, it, if (it.name == null) sameRouter()[id] else null) }
 
-    private fun toSource(id: String, e: Entry) = SignalSource(
+    private fun maker(e: Entry): String? = when (e.kind) {
+        SignalKind.BLE -> e.identity?.maker ?: if (e.privateAddress) null else macMakers().name(e.address)
+        SignalKind.WIFI -> e.network?.wpsDevice?.manufacturer ?: macMakers().name(e.address)
+    }
+
+    private fun toSource(id: String, e: Entry, sameRouterAs: String? = null) = SignalSource(
         id = id,
         kind = e.kind,
         address = e.address,
@@ -246,7 +287,10 @@ class SignalStore(private val vendors: VendorDb, private val makers: Makers = Ma
         privateAddress = e.privateAddress,
         connected = e.kind == SignalKind.WIFI && e.address == connectedAddress,
         identity = e.identity,
-        addressChanges = e.addressChanges
+        addressChanges = e.addressChanges,
+        maker = maker(e),
+        network = e.network,
+        sameRouterAs = sameRouterAs
     )
 
     /** The latest reading of one source, or null. */
@@ -279,6 +323,24 @@ class SignalStore(private val vendors: VendorDb, private val makers: Makers = Ma
 
         fun idOf(kind: SignalKind, address: String) = "${kind.name}:$address"
 
+        /**
+         * How far apart two Wi-Fi addresses are if they look like two networks of one router, else null:
+         * the same middle four bytes, and either the same first byte with last bytes at most 15 apart, or a
+         * first byte that differs (one marked "made up", as routers do for extra networks).
+         */
+        fun routerDistance(a: String, b: String): Int? {
+            val x = Mac.hexDigits(a).chunked(2).mapNotNull { it.toIntOrNull(16) }
+            val y = Mac.hexDigits(b).chunked(2).mapNotNull { it.toIntOrNull(16) }
+            if (x.size != 6 || y.size != 6 || x == y) return null
+            if ((1..4).any { x[it] != y[it] }) return null
+            val last = abs(x[5] - y[5])
+            return when {
+                x[0] == y[0] -> last.takeIf { it <= 15 }
+                ((x[0] or y[0]) and 0x02) != 0 && last <= 15 -> last + 1
+                else -> null
+            }
+        }
+
         /** How long a new Bluetooth device is watched before deciding whether it's a known one under a new address. */
         const val LINK_CONFIRM_MS = 2_500L
 
@@ -292,3 +354,5 @@ class SignalStore(private val vendors: VendorDb, private val makers: Makers = Ma
         const val LINK_MIN_RSSI = -88f
     }
 }
+
+private fun NetworkDetails?.saysCamera() = this?.wpsDevice?.category == WpsDevice.CATEGORY_CAMERA

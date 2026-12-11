@@ -51,16 +51,18 @@ object CameraHeuristics {
         NameRule("^smartlife-[0-9a-f]{4}", "smart-device setup network")
     )
 
-    fun assess(name: String?, vendor: Vendor?): Assessment {
+    /** [saysCamera]: its Wi-Fi setup info (WPS) gives "camera" as its device type. */
+    fun assess(name: String?, vendor: Vendor?, saysCamera: Boolean = false): Assessment {
         val n = name?.trim().orEmpty()
         val strong = if (n.isEmpty()) null else strongNames.firstOrNull { it.regex.containsMatchIn(n) }
         val weak = if (n.isEmpty() || strong != null) null else weakNames.firstOrNull { it.regex.containsMatchIn(n) }
         val reasons = ArrayList<String>()
+        if (saysCamera) reasons += "Says it's a camera in its Wi-Fi setup info"
         if (vendor?.category == VendorCategory.CAMERA) reasons += "Made by ${vendor.name}, a camera maker"
         if (strong != null) reasons += "Name looks like a ${strong.label}"
         if (weak != null) reasons += "Name: ${weak.label}"
         val level = when {
-            vendor?.category == VendorCategory.CAMERA || strong != null -> Suspicion.LIKELY
+            saysCamera || vendor?.category == VendorCategory.CAMERA || strong != null -> Suspicion.LIKELY
             weak != null && vendor?.category == VendorCategory.MIXED -> Suspicion.LIKELY
             weak != null -> Suspicion.POSSIBLE
             else -> Suspicion.NONE

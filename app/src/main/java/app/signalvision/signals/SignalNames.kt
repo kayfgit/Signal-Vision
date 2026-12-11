@@ -26,3 +26,7 @@ object SignalNames {
 /** The name to show: yours, else the one it broadcasts, else what its advertisement says it is, else its kind. */
 val SignalSource.label: String
     get() = customName ?: name ?: identity?.label ?: if (kind == SignalKind.WIFI) "Hidden network" else "Unnamed device"
+
+/** Who made it, best source first: a camera maker it's flagged for, then [SignalSource.maker], then its advertisement. */
+val SignalSource.makerName: String?
+    get() = vendor?.name ?: maker ?: identity?.maker
