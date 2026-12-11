@@ -16,7 +16,7 @@ camera-like or destructive, amber for warnings, green for good, plus the signal-
 camera and the map float on translucent black. Screenshot tests render every main screen with sample data
 (`app/src/test/snapshots/images/`), so changes to the look show up in review.
 
-## Features (v0.14.0)
+## Features (v0.15.0)
 
 The app has five tabs.
 
@@ -30,6 +30,13 @@ The app has five tabs.
     trackers (Samsung, Tile, Chipolo, Pebblebee, Find Hub), Apple Watch, the device type, or at least the maker.
   - Devices that switch to a new private address are usually followed under the same entry while they stay nearby,
     as long as nothing else nearby looks the same.
+  - Networks show who made the router, and hidden ones say how long their name is when the router gives it away.
+    Networks from the same router are grouped ("Same router as Home-5G").
+  - The info button in the finder shows everything a signal broadcasts: security, channel, Wi-Fi standard, devices
+    connected, how busy the channel is, country, setup info (device name, maker, model), maker and address details.
+  - **Tracker alerts** (while recording): when an AirTag, SmartTag, Tile or similar tag keeps turning up in
+    different places you go (3 places at least 250 m apart over 10+ minutes), a notification and a red card warn
+    you. "Find it" opens its finder; "It's mine" stops alerts about it.
   - Name signals ("My watch") from the pencil in the finder or by long-pressing a row; names are saved on the phone and
     show everywhere, including Locate and the signal log.
   - Only sees devices that broadcast their own network or Bluetooth signal; Wi-Fi is limited to ~4 scans per 2 minutes

@@ -68,6 +68,12 @@ The app opens on the **SIGNALS** tab. Allow location and "Nearby devices".
 | S16 | Map tab, zoom in on an area with mapped cameras | Dots are coloured by type (blue fixed, purple dome, red PTZ, yellow ALPR, orange speed, green guard, grey unknown), not black |
 | S17 | Signals list with AirPods, an Apple Watch, an AirTag or a Samsung/Tile tracker nearby | Rows say "AirPods Pro", "Apple Watch", "AirTag"… instead of "Unnamed device"; other phones say "Apple device" or their maker. Note any that are wrong |
 | S18 | Open your AirPods case near the phone | "AirPods …" with the right model appears within a few seconds |
+| S19 | Signals list near routers (Android 11+) | Wi-Fi rows show the router maker; a hidden network says "Same router as …" when one of yours is next to it |
+| S20 | Open a network's finder › info button | Security, channel, standard, devices connected and channel busy look plausible for your own router (compare with its admin page) |
+| S21 | Info sheet of a hidden network | "Hidden name" says "N characters long" or "Not broadcast"; no made-up name |
+| S22 | Record, carry a Tile/SmartTag (or a friend's AirTag set to lost/away from its owner) and walk 1 km for 15 min | A "A tracker may be following you" notification; tapping it opens the tag's finder. Note how long it took |
+| S23 | Same walk with tags you only pass (parked cars, shops) | No alert |
+| S24 | Tap "It's mine" on the card | Card and notification go away and stay away, also after restarting the app |
 
 ## Locate checklist
 
