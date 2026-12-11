@@ -599,12 +599,22 @@ internal fun legendText(ui: LocateUi, target: SignalSource?): String = when {
     ui.distanceM == null -> "Turn slowly on the spot. The colour shows where it's likely to be"
 
     else -> when (ui.instruction.move) {
-        Move.SPIN -> "Keep turning slowly to sharpen the colour"
+        Move.SPIN -> if (ui.glowSure < GLOW_SHOWS) {
+            "Keep turning slowly. The colour appears once it's narrowed down"
+        } else {
+            "Keep turning slowly to sharpen the colour"
+        }
+
         Move.STEP_ASIDE -> "Take a few steps to the side, then turn again"
-        Move.WALK -> "Walk toward the colour · about ${formatMetres(ui.distanceM)}"
+
+        Move.WALK -> "Walk toward the ${if (ui.glowSure < GLOW_SHOWS) "marker" else "colour"} · about ${formatMetres(ui.distanceM)}"
+
         Move.FOUND -> "It's right here"
     } + if (ui.slow) " · updates slowly" else ""
 }
+
+/** Below this the glow is too faint to call "the colour" (see [app.signalvision.locate.Heat.sure]). */
+private const val GLOW_SHOWS = 0.5f
 
 private fun formatMetres(m: Float) = if (m < 10f) "${"%.1f".format(m)} m" else "${m.toInt()} m"
 

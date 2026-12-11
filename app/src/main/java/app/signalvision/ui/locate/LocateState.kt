@@ -48,7 +48,9 @@ data class LocateUi(
     val rtt: RttRanger.Status = RttRanger.Status.OFF,
     val ranges: Int = 0,
     /** Fewer than one reading a second (ordinary Wi-Fi): the guide zig-zags instead of turning. */
-    val slow: Boolean = false
+    val slow: Boolean = false,
+    /** How strongly the AR glow shows (see [app.signalvision.locate.Heat.sure]): low while still unsure. */
+    val glowSure: Float = 1f
 )
 
 /**
@@ -182,6 +184,7 @@ class LocateState(private val latest: (String) -> RssiSample?, private val rtt: 
             distanceM = e?.distanceM,
             distanceLowM = e?.distanceLowM,
             distanceHighM = e?.distanceHighM,
+            glowSure = e?.heat?.sure ?: 0f,
             facingDeg = facingDeg,
             live = sample,
             readings = loc.readings(),

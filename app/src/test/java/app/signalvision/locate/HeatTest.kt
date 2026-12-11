@@ -12,8 +12,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The glow map: a sure estimate lights a small spot, an unsure one a wide dim area. */
+/** The glow map: a sure estimate lights a small spot; an unsure one stays black and white until it narrows down. */
 class HeatTest {
+    /** The shader's colour is half on at this level. */
+    private val coloured = 0.33f
 
     /** Coarse 1 m candidates over a 10 × 10 m area holding [background] of the probability, plus fine ones. */
     private fun heat(background: Double, vararg peaks: Triple<Double, Double, Double>): Heat {
@@ -48,12 +50,64 @@ class HeatTest {
     }
 
     @Test
-    fun anUnsureEstimateLightsAWideDimArea() {
+    fun anUnsureEstimateColoursNothingYet() {
+        // Phone test of 0.16.0: an unsure estimate painted half the room, which hid where to go.
         val h = heat(1.0)
-        assertTrue("area ${h.areaAbove(0.3f)} m²", h.areaAbove(0.3f) > 30f)
-        // Inside the most likely half, but no single bright peak to speak of.
-        assertTrue(h.level(5f, 5f) >= 0.5f)
+        assertEquals("nothing clearly in colour", 0f, h.areaAbove(coloured), 0f)
+        assertTrue("sure ${h.sure}", h.sure < 0.2f)
     }
+
+    @Test
+    fun theColourComesInAsTheEstimateNarrowsDown() {
+        val wide = heat(0.85, Triple(5.0, 5.0, 0.15))
+        val narrow = heat(0.05, Triple(5.0, 5.0, 0.95))
+        assertTrue("wide ${wide.level(5f, 5f)}, narrow ${narrow.level(5f, 5f)}", wide.level(5f, 5f) < narrow.level(5f, 5f))
+        assertEquals(1f, narrow.sure, 0f)
+    }
+
+    @Test
+    fun theMarkerSitsOnTheLikelierSpotNotBetweenTwo() {
+        // Two near-equal spots in opposite corners: the median along each axis lands in empty floor near
+        // (4, 6); the marker belongs on the likelier spot.
+        val h = heat(0.1, Triple(1.5, 8.5, 0.46), Triple(8.5, 1.5, 0.44))
+        assertEquals(1.5f, h.peakX, 0.3f)
+        assertEquals(8.5f, h.peakZ, 0.3f)
+        val e = estimate(position = Vec3(4f, 0.8f, 6f), heat = h)
+        assertEquals(1.5f, e.marker.x, 0.3f)
+        assertEquals(8.5f, e.marker.z, 0.3f)
+        assertEquals(0.8f, e.marker.y, 1e-4f)
+    }
+
+    @Test
+    fun anUnsureMarkerStillFindsThePeak() {
+        // Faded levels are coarse (0..255): the peak must come from the probability, not the faded levels.
+        val h = heat(0.9, Triple(7.4, 2.6, 0.1))
+        assertEquals(7.4f, h.peakX, 0.3f)
+        assertEquals(2.6f, h.peakZ, 0.3f)
+    }
+
+    @Test
+    fun withoutAMapTheMarkerIsThePosition() {
+        assertEquals(Vec3(1f, 2f, 3f), estimate(position = Vec3(1f, 2f, 3f), heat = null).marker)
+    }
+
+    private fun estimate(position: Vec3, heat: Heat?) = LocateEstimate(
+        position = position,
+        from = Vec3.ZERO,
+        direction = Vec3(1f, 0f, 0f),
+        spreadDeg = 30f,
+        distanceM = 3f,
+        distanceLowM = 2f,
+        distanceHighM = 4f,
+        withinOneMetre = 0f,
+        positionSdM = 1f,
+        readings = 100,
+        ranges = 0,
+        rssiAt1m = -60f,
+        exponent = 2f,
+        bodyLossDb = 5f,
+        heat = heat
+    )
 
     @Test
     fun twoEqualCandidatesBothGlow() {
@@ -90,8 +144,13 @@ class HeatTest {
         val heat = loc.estimate(Vec3(0f, 1.3f, 0f))?.heat
         assertNotNull(heat)
         heat!!
+        // Judged against the brightest square: three turns leave it unsure enough to be faded a little.
+        val brightest = heat.levels.maxOf { it.toInt() and 0xFF } / 255f
         val atSource = heat.level(4f, -3f)
         val behindYou = heat.level(-4f, 4f)
-        assertTrue("at the source $atSource, behind you $behindYou", atSource > 0.4f && behindYou < 0.05f)
+        assertTrue(
+            "at the source $atSource, behind you $behindYou, brightest $brightest",
+            atSource > 0.6f * brightest && behindYou < 0.05f * brightest
+        )
     }
 }

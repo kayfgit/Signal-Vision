@@ -111,8 +111,16 @@ data class LocateEstimate(
     val exponent: Float,
     val bodyLossDb: Float,
     /** Where the source probably is, square by square (for the AR view's glow). */
-    val heat: Heat? = null
-)
+    val heat: Heat? = null,
+    /** What [heat] was made from (for trying other glow styles in tests). */
+    internal val candidates: Candidates? = null
+) {
+    /**
+     * Where to put the source marker: the single most likely spot. The [position] median can land
+     * between two likely spots, on empty floor, and point the wrong way.
+     */
+    val marker: Vec3 get() = heat?.let { Vec3(it.peakX, it.heightY, it.peakZ) } ?: position
+}
 
 /**
  * Collects readings for one signal and estimates where it comes from. Safe to [add] from one thread
@@ -533,6 +541,8 @@ object LocatorMath {
             return dist[order.last()]
         }
 
+        val candidates = Candidates(px.toDoubleArray(), pz.toDoubleArray(), py.toDoubleArray(), ps.toDoubleArray(), wt)
+
         // The centre is the median along each axis: with few readings the posterior has a long tail out to
         // the edge of the search area, which would drag an average away from where the probability is.
         val centre = Vec3(weightedMedian(px, wt).toFloat(), my.toFloat(), weightedMedian(pz, wt).toFloat())
@@ -551,7 +561,8 @@ object LocatorMath {
             rssiAt1m = bestParams[0].toFloat(),
             exponent = (bestParams[1] * ln(10.0) / 10.0).toFloat(),
             bodyLossDb = bestParams[2].toFloat(),
-            heat = Heat.from(px.toDoubleArray(), pz.toDoubleArray(), py.toDoubleArray(), ps.toDoubleArray(), wt)
+            heat = Heat.from(candidates),
+            candidates = candidates
         )
     }
 

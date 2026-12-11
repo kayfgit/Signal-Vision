@@ -174,12 +174,14 @@ class ArState(private val latest: (String) -> RssiSample?, private val estimate:
         }
 
         val source = estimate()?.takeIf { ArLayer.GLOW in layers || ArLayer.READINGS in layers }?.let { e ->
-            val distance = e.position.distanceTo(f.position)
-            val on = ArMath.project(e.position, f.view, f.proj, w, h)
+            // The most likely spot, not the median: that can sit between two likely spots.
+            val at = e.marker
+            val distance = at.distanceTo(f.position)
+            val on = ArMath.project(at, f.view, f.proj, w, h)
             if (on != null && on.x in 0f..w && on.y in 0f..h) {
                 SourceOnScreen(on.x, on.y, true, 0f, distance)
             } else {
-                ArMath.edge(e.position, f.view, f.proj, w, h, EDGE_INSET_PX)?.let { e ->
+                ArMath.edge(at, f.view, f.proj, w, h, EDGE_INSET_PX)?.let { e ->
                     SourceOnScreen(e.x, e.y, false, e.angleRadians, distance)
                 }
             }

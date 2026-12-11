@@ -13,8 +13,8 @@ import kotlin.math.sqrt
  *
  * The levels follow the probability mass, not just its peak: the squares that together hold the most
  * likely 50% of it glow at least half-bright, fading to nothing at the 90% line, and the very peak glows
- * brightest. So a confident estimate lights a small spot and an unsure one a wide, dim area, instead of
- * always a same-sized blob somewhere.
+ * brightest. Until that most likely half fits in a few square metres the whole map is faded ([sure]): a
+ * wide, unsure cloud painted half the room in phone tests, which hid where to go rather than showing it.
  *
  * Heights aren't mapped per square (the readings say little about height): [heightY] and [heightSdM]
  * give the likely height of the source and how sure that is.
@@ -28,7 +28,12 @@ class Heat(
     /** Glow levels 0..255, square (ix, iz) at [ix + iz·nx]. */
     val levels: ByteArray,
     val heightY: Float,
-    val heightSdM: Float
+    val heightSdM: Float,
+    /** The single most likely spot (centre of the most probable square, before fading). */
+    val peakX: Float,
+    val peakZ: Float,
+    /** How far the glow is faded for being unsure: 1 = full colour, near 0 = barely any. */
+    val sure: Float = 1f
 ) {
     /** The glow level 0..1 of the square holding (x, z). */
     fun level(x: Float, z: Float): Float {
@@ -49,7 +54,21 @@ class Heat(
          * From the locator's weighted candidate positions: centre ([px], [pz]), the side of the square
          * each stands for ([side]) and its probability ([weight], summing to 1); [py] their heights.
          */
-        fun from(px: DoubleArray, pz: DoubleArray, py: DoubleArray, side: DoubleArray, weight: DoubleArray): Heat? {
+        fun from(
+            px: DoubleArray,
+            pz: DoubleArray,
+            py: DoubleArray,
+            side: DoubleArray,
+            weight: DoubleArray,
+            style: HeatStyle = HeatStyle()
+        ): Heat? = from(Candidates(px, pz, py, side, weight), style)
+
+        fun from(c: Candidates, style: HeatStyle = HeatStyle()): Heat? {
+            val px = c.px
+            val pz = c.pz
+            val py = c.py
+            val side = c.side
+            val weight = c.weight
             val n = px.size
             if (n == 0) return null
             var minX = Double.MAX_VALUE
@@ -88,7 +107,9 @@ class Heat(
             }
             val smooth = blur(blur(density, nx, nz), nx, nz)
 
-            val levels = glowLevels(smooth, cell * cell)
+            val (levels, sure) = glowLevels(smooth, cell * cell, style)
+            var best = 0
+            for (i in smooth.indices) if (smooth[i] > smooth[best]) best = i
 
             var my = 0.0
             var total = 0.0
@@ -110,39 +131,55 @@ class Heat(
                 ByteArray(nx * nz) { (levels[it] * 255).roundToInt().coerceIn(0, 255).toByte() },
                 my.toFloat(),
                 // Even a sure height is only known to about half a metre.
-                sqrt(vy + HEIGHT_FLOOR_SD * HEIGHT_FLOOR_SD).toFloat()
+                sqrt(vy + HEIGHT_FLOOR_SD * HEIGHT_FLOOR_SD).toFloat(),
+                (minX + (best % nx + 0.5) * cell).toFloat(),
+                (minZ + (best / nx + 0.5) * cell).toFloat(),
+                sure.toFloat()
             )
         }
 
         private const val HEIGHT_FLOOR_SD = 0.5
 
-        /** 0..1 per square: half-bright inside the most likely 50%, fading out at 90%, brightest at the peak. */
-        internal fun glowLevels(density: DoubleArray, cellArea: Double): FloatArray {
+        /**
+         * 0..1 per square: at least half-bright inside the most likely [HeatStyle.brightMass] of the
+         * probability, fading out at [HeatStyle.edgeMass], brightest at the peak; all of it dimmed when
+         * the bright part is bigger than [HeatStyle.sureAreaM2] (an unsure estimate shouldn't shout).
+         * Also returns that fading factor.
+         */
+        internal fun glowLevels(density: DoubleArray, cellArea: Double, style: HeatStyle = HeatStyle()): Pair<FloatArray, Double> {
             val total = density.sum() * cellArea
             val out = FloatArray(density.size)
-            if (total <= 0.0) return out
+            if (total <= 0.0) return out to 0.0
             val sorted = density.sortedArrayDescending()
             var cum = 0.0
-            var t50 = sorted[0]
-            var t90 = sorted[0]
-            var found50 = false
+            var tBright = sorted[0]
+            var tEdge = sorted[0]
+            var foundBright = false
+            var brightCells = 0
             for (d in sorted) {
                 cum += d * cellArea
-                if (!found50 && cum >= 0.5 * total) {
-                    t50 = d
-                    found50 = true
+                if (!foundBright) brightCells++
+                if (!foundBright && cum >= style.brightMass * total) {
+                    tBright = d
+                    foundBright = true
                 }
-                if (cum >= 0.9 * total) {
-                    t90 = d
+                if (cum >= style.edgeMass * total) {
+                    tEdge = d
                     break
                 }
             }
             val peak = sorted[0]
+            val brightArea = brightCells * cellArea
+            val sure = if (style.sureAreaM2.isInfinite()) {
+                1.0
+            } else {
+                (style.sureAreaM2 / brightArea).coerceIn(style.unsureDim, 1.0)
+            }
             for (i in density.indices) {
                 val d = density[i]
-                out[i] = (0.6 * smoothstep(t90, t50, d) + 0.4 * smoothstep(t50, peak, d)).toFloat()
+                out[i] = ((0.6 * smoothstep(tEdge, tBright, d) + 0.4 * smoothstep(tBright, peak, d)) * sure).toFloat()
             }
-            return out
+            return out to sure
         }
 
         private fun smoothstep(e0: Double, e1: Double, x: Double): Double {
@@ -173,3 +210,20 @@ class Heat(
         }
     }
 }
+
+/** The locator's weighted candidate positions: centres, heights, the side of the square each stands for, probabilities. */
+class Candidates(val px: DoubleArray, val pz: DoubleArray, val py: DoubleArray, val side: DoubleArray, val weight: DoubleArray)
+
+/**
+ * How the probability turns into glow; see [Heat.glowLevels]. The defaults were picked with
+ * GlowBenchmarkTest (docs/glow-benchmark.md): fading past 8 m² cut colour shown in the wrong place by
+ * about half for Bluetooth and Wi-Fi, where a tighter 30%/70% region without fading made it worse.
+ */
+data class HeatStyle(
+    val brightMass: Double = 0.5,
+    val edgeMass: Double = 0.9,
+    /** Bright part up to this big is shown at full strength; bigger is faded in proportion, m². */
+    val sureAreaM2: Double = 8.0,
+    /** The faintest an unsure glow gets (0: it can fade out entirely). */
+    val unsureDim: Double = 0.0
+)

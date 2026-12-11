@@ -117,7 +117,7 @@ internal class ArRenderer(
                 pose = pose,
                 proj = proj,
                 useDepth = useDepth,
-                fallbackDepthM = (e?.position?.distanceTo(position) ?: FALLBACK_DEPTH_M).coerceIn(0.5f, 20f),
+                fallbackDepthM = (e?.marker?.distanceTo(position) ?: FALLBACK_DEPTH_M).coerceIn(0.5f, 20f),
                 timeSec = clock()
             )
         } else {

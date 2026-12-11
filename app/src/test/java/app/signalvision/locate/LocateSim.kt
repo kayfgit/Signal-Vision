@@ -296,7 +296,9 @@ data class Snapshot(
     val crbM: Double = Double.NaN,
     /** New locator only: was the truth inside the shown 68% arc, and inside the 68% distance range? */
     val inArc: Boolean? = null,
-    val inRange: Boolean? = null
+    val inRange: Boolean? = null,
+    /** Whatever the run's probe measured from the estimate (see [Sim.run]). */
+    val probe: Any? = null
 )
 
 /** The search strategy: what the person does and how the estimate is made. */
@@ -363,8 +365,18 @@ object Sim {
         return s
     }
 
-    /** Runs one search for [seconds]; returns a snapshot at each of [CHECKPOINTS]. */
-    fun run(seed: Long, radio: SimRadio, method: Method, withCrb: Boolean = false, tracking: Tracking = Tracking.AR): List<Snapshot> {
+    /**
+     * Runs one search for [seconds]; returns a snapshot at each of [CHECKPOINTS]. [probe] (new locator only) gets the
+     * estimate, the true source and the true phone position at each checkpoint; what it returns goes in the snapshot.
+     */
+    fun run(
+        seed: Long,
+        radio: SimRadio,
+        method: Method,
+        withCrb: Boolean = false,
+        tracking: Tracking = Tracking.AR,
+        probe: ((LocateEstimate?, Vec3, Vec3) -> Any?)? = null
+    ): List<Snapshot> {
         val world = World(seed, radio)
         val rnd = Random(mix(seed * 31 + 7))
         // Start at least 3 m from the source, facing anywhere.
@@ -495,8 +507,10 @@ object Sim {
                 val estBearing: Double?
                 var inArc: Boolean? = null
                 var inRange: Boolean? = null
+                var probed: Any? = null
                 if (newFit) {
                     val e = locator.estimate(user)
+                    probed = probe?.invoke(e, src, trueUser)
                     if (e != null && userDist >= 1.5) {
                         val b = atan2(e.direction.z.toDouble(), e.direction.x.toDouble()) - walker.headingBias
                         inArc = abs(Walker.angleDiff(b, trueBearing)) * 180 / PI <= e.spreadDeg
@@ -513,7 +527,7 @@ object Sim {
                 }
                 val crb = if (withCrb) Crb.positionBound(locator.samples(), locator.rangeSamples(), world.source, spec) else Double.NaN
                 out += if (estPos == null || estBearing == null) {
-                    Snapshot(userDist, 90.0, userDist, false, crb)
+                    Snapshot(userDist, 90.0, userDist, false, crb, probe = probed)
                 } else {
                     Snapshot(
                         hypot((estPos.x - src.x).toDouble(), (estPos.z - src.z).toDouble()),
@@ -522,7 +536,8 @@ object Sim {
                         true,
                         crb,
                         inArc,
-                        inRange
+                        inRange,
+                        probed
                     )
                 }
                 ci++
