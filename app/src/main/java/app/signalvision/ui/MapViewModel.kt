@@ -204,7 +204,14 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadOverview(bbox: BBox, force: Boolean, seq: Int) {
         val result = when (val r = repository.ensureOverview(bbox, force)) {
             is CameraRepository.OverviewResult.TooMany -> ScanStatus.Counted(r.estimate)
-            is CameraRepository.OverviewResult.Unavailable -> if (repository.isCovered(bbox)) ScanStatus.Idle else ScanStatus.ZoomIn
+
+            // Say so when it failed (tap to retry), rather than going quiet.
+            is CameraRepository.OverviewResult.Unavailable -> when {
+                repository.isCovered(bbox) -> ScanStatus.Idle
+                r.message != null -> ScanStatus.Error(r.message)
+                else -> ScanStatus.ZoomIn
+            }
+
             else -> ScanStatus.Idle
         }
         if (seq == loadSeq) _status.value = result

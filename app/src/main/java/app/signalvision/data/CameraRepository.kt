@@ -4,12 +4,14 @@ import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.floor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -168,7 +170,7 @@ class CameraRepository(
         try {
             var grid = _counts.value
             if (grid == null || now - grid.fetchedAt > STALE_AFTER_MS) {
-                grid = CountGrid(src.fetchCounts(), now)
+                grid = CountGrid(offMain { src.fetchCounts() }, now)
                 _counts.value = grid
                 persistOverview()
             }
@@ -196,10 +198,13 @@ class CameraRepository(
             val inBox = grid.estimate(box.shrunk())
             if (inBox > LIGHT_MAX) return OverviewResult.TooMany(inBox)
 
-            val fresh = src.fetchLight(box)
-            val updated = HashMap(lightCameras)
-            updated.values.removeAll { box.contains(it.lat, it.lon) }
-            fresh.forEach { updated[it.id] = it }
+            val fresh = offMain { src.fetchLight(box) }
+            val updated = withContext(Dispatchers.Default) {
+                HashMap(lightCameras).also { m ->
+                    m.values.removeAll { box.contains(it.lat, it.lon) }
+                    fresh.forEach { m[it.id] = it }
+                }
+            }
             range.keys().forEach { fetchedRegions[it] = now }
             lightCameras = updated
             _loadedRegions.value = fetchedRegions.keys.toSet()
@@ -225,6 +230,19 @@ class CameraRepository(
         return r.count <= MAX_REGIONS && r.keys().all { it in fetchedRegions }
     }
 
+    /**
+     * Runs a request on a background thread, with a time limit. The map calls in from Android's main
+     * thread, where reading the answer from the network throws (and a whole country's answer takes a
+     * moment to read and parse).
+     */
+    private suspend fun <T> offMain(block: suspend () -> T): T = withContext(Dispatchers.IO) {
+        try {
+            withTimeout(OVERVIEW_TIME_LIMIT_MS) { block() }
+        } catch (e: TimeoutCancellationException) {
+            throw SourceFailure("no answer within ${OVERVIEW_TIME_LIMIT_MS / 1000} s", OVERVIEW_PAUSE_MS)
+        }
+    }
+
     private fun regionEstimate(grid: CountGrid, key: Long): Long {
         val per = (REGION_DEG / CountGrid.CELL_DEG).toInt()
         var n = 0L
@@ -241,7 +259,14 @@ class CameraRepository(
         overviewRestored = true
         val file = overviewFile ?: return
         val text = withContext(Dispatchers.IO) { if (file.exists()) file.readText() else null } ?: return
+        // A whole country's cache is a few MB of JSON: read it off the main thread.
         runCatching {
+            withContext(Dispatchers.Default) { restoreOverview(text) }
+        }.onFailure { withContext(Dispatchers.IO) { file.delete() } }
+    }
+
+    private fun restoreOverview(text: String) {
+        run {
             val root = Json.parseToJsonElement(text).jsonObject
             if (root["v"]?.jsonPrimitive?.contentOrNull != CACHE_VERSION) return
             val now = clock()
@@ -268,7 +293,7 @@ class CameraRepository(
             lightCameras = cams.associateBy { it.id }
             _loadedRegions.value = fetchedRegions.keys.toSet()
             publish()
-        }.onFailure { withContext(Dispatchers.IO) { file.delete() } }
+        }
     }
 
     private var overviewRestored = false
@@ -276,6 +301,13 @@ class CameraRepository(
     private suspend fun persistOverview() {
         val file = overviewFile ?: return
         val grid = _counts.value
+        val cams = lightCameras
+        val regions = HashMap(fetchedRegions)
+        val text = withContext(Dispatchers.Default) { overviewJson(grid, regions, cams) }
+        writeAtomically(file, text)
+    }
+
+    private fun overviewJson(grid: CountGrid?, regions: Map<Long, Long>, cams: Map<String, Camera>): String {
         val root = JsonObject(
             mapOf(
                 "v" to JsonPrimitive(CACHE_VERSION),
@@ -286,9 +318,9 @@ class CameraRepository(
                     }
                         .orEmpty()
                 ),
-                "regions" to JsonObject(fetchedRegions.entries.associate { it.key.toString() to JsonPrimitive(it.value) }),
+                "regions" to JsonObject(regions.entries.associate { it.key.toString() to JsonPrimitive(it.value) }),
                 "cameras" to JsonArray(
-                    lightCameras.values.map { c ->
+                    cams.values.map { c ->
                         JsonArray(
                             listOf(
                                 JsonPrimitive(c.id),
@@ -301,7 +333,7 @@ class CameraRepository(
                 )
             )
         )
-        writeAtomically(file, root.toString())
+        return root.toString()
     }
 
     // ---- persistence ----
@@ -389,6 +421,7 @@ class CameraRepository(
         const val LIGHT_MAX = 40_000L
         private const val MAX_REGIONS = 65_000L
         const val OVERVIEW_PAUSE_MS = 60_000L
+        const val OVERVIEW_TIME_LIMIT_MS = 45_000L
         const val STALE_AFTER_MS = 7L * 24 * 3600 * 1000
         const val EXPIRE_AFTER_MS = 60L * 24 * 3600 * 1000
         private const val CACHE_VERSION = "1"

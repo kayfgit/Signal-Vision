@@ -137,6 +137,34 @@ class CameraOverviewTest {
         assertNull(repo.counts.value)
     }
 
+    @Test fun theServerIsAskedOffTheCallersThread() = runTest {
+        // Phone test of 0.17.0: zoomed all the way out, "Loading cameras", then nothing. The map calls in from
+        // Android's main thread, where reading a network answer throws (NetworkOnMainThreadException); the
+        // detail loader always moved to a background thread, the overview didn't.
+        val caller = Thread.currentThread()
+        val threads = ArrayList<Thread>()
+        val src = object : OverviewSource {
+            override val name = "strict"
+            override suspend fun fetchCounts(): Map<Long, Int> {
+                threads += Thread.currentThread()
+                return brazil().counts
+            }
+            override suspend fun fetchLight(bbox: BBox): List<Camera> {
+                threads += Thread.currentThread()
+                return brazil().cameras.filter { bbox.contains(it.lat, it.lon) }
+            }
+        }
+        assertEquals(CameraRepository.OverviewResult.Loaded(3), repo(src).ensureOverview(wholeCountry))
+        assertEquals(2, threads.size)
+        assertTrue("asked on ${threads.map { it.name }}", threads.none { it === caller })
+    }
+
+    @Test fun aFailureSaysWhatWentWrong() = runTest {
+        val src = brazil().apply { fail = java.io.IOException("timeout") }
+        val r = repo(src).ensureOverview(wholeCountry)
+        assertEquals(CameraRepository.OverviewResult.Unavailable("fake: timeout"), r)
+    }
+
     // ---- QLever's answers ----
 
     @Test fun readsQLeverCounts() {
