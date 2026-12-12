@@ -4,6 +4,23 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.17.1] - 2026-12-12
+
+**TL;DR**
+- Zoomed all the way out, the map said "Loading cameras" and then showed nothing. The server was fine; the app was
+  reading its answer in a way Android doesn't allow, so every zoomed-out load failed.
+- Fixed: zoomed out, the bubbles with camera counts now appear (the whole world in about 3 seconds in a test from
+  here), and a whole country still loads at once.
+- If loading ever fails again, the top of the map now says "Couldn't load · Retry" instead of going quiet.
+
+### Fixed
+- `CameraRepository.ensureOverview` called QLever from the map's main thread. Android forbids reading a network
+  answer there (`NetworkOnMainThreadException`), so the request failed after downloading. Requests now run on a
+  background thread with a 45 s limit; parsing and saving the overview cache moved off the main thread too.
+  The close-in loader was never affected (it already moved to a background thread).
+- A failed zoomed-out load shows *Couldn't load · Retry* (tap retries at once) instead of *Zoom in to see cameras*.
+- 2 tests: the server is asked off the caller's thread (failed before the fix), and a failure keeps its reason.
+
 ## [0.17.0] - 2026-12-11
 
 **TL;DR**
