@@ -100,6 +100,7 @@ import app.signalvision.ui.common.ScreenHeader
 import app.signalvision.ui.common.Segmented
 import app.signalvision.ui.log.RecordIconButton
 import app.signalvision.ui.log.rememberRecordToggle
+import app.signalvision.ui.roomcheck.RoomCheckChip
 import app.signalvision.ui.startActivitySafely
 import app.signalvision.ui.theme.Blackout
 import app.signalvision.ui.theme.Numeric
@@ -114,7 +115,7 @@ internal val scanPermissions: Array<String> =
     }
 
 @Composable
-fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit) {
+fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit, onRoomCheck: () -> Unit = {}) {
     val context = LocalContext.current
     val selectedId by vm.selectedId.collectAsStateWithLifecycle()
     BackHandler(enabled = selectedId != null) { vm.select(null) }
@@ -175,7 +176,7 @@ fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit) {
                 }
             }
         } else {
-            ListHeader(sources, onAbout)
+            ListHeader(sources, onAbout, onRoomCheck)
         }
 
         banners(wifiState, bleState).forEach { b ->
@@ -230,24 +231,25 @@ fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit) {
 }
 
 @Composable
-internal fun ListHeader(sources: List<SignalSource>, onAbout: () -> Unit) {
+internal fun ListHeader(sources: List<SignalSource>, onAbout: () -> Unit, onRoomCheck: () -> Unit = {}) {
     val flagged = sources.count { it.assessment.level != Suspicion.NONE }
     ScreenHeader(
         title = "Signals",
         subtitle = if (sources.isEmpty()) "Listening" else "${sources.size} nearby",
         subtitleAlert = if (flagged > 0) "$flagged camera-like" else null
     ) {
+        RoomCheckChip(onRoomCheck, Modifier.padding(end = 4.dp))
         val recording by Recording.state.collectAsStateWithLifecycle()
         RecordIconButton(recording, rememberRecordToggle())
         IconButton(onClick = onAbout) { Icon(Icons.Outlined.Info, "About", tint = Blackout.TextDim) }
     }
 }
 
-private enum class Fix { PERMISSION, LOCATION, BLUETOOTH, WIFI, RETRY, NONE }
+internal enum class Fix { PERMISSION, LOCATION, BLUETOOTH, WIFI, RETRY, NONE }
 
-private data class BannerInfo(val text: String, val action: String?, val fix: Fix)
+internal data class BannerInfo(val text: String, val action: String?, val fix: Fix)
 
-private fun banners(wifi: WifiScanner.State, ble: BleScanner.State): List<BannerInfo> {
+internal fun banners(wifi: WifiScanner.State, ble: BleScanner.State): List<BannerInfo> {
     val out = ArrayList<BannerInfo>()
     if (wifi == WifiScanner.State.NO_PERMISSION || ble == BleScanner.State.NO_PERMISSION) {
         out += BannerInfo("Needs location and nearby-devices access", "Allow", Fix.PERMISSION)

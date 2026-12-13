@@ -36,6 +36,8 @@ import app.signalvision.ui.detect.DetectViewModel
 import app.signalvision.ui.extras.ExtrasScreen
 import app.signalvision.ui.extras.ExtrasViewModel
 import app.signalvision.ui.log.SignalLogViewModel
+import app.signalvision.ui.roomcheck.RoomCheckScreen
+import app.signalvision.ui.roomcheck.RoomCheckViewModel
 import app.signalvision.ui.signals.SignalsScreen
 import app.signalvision.ui.signals.SignalsViewModel
 import app.signalvision.ui.theme.Blackout
@@ -48,6 +50,7 @@ class MainActivity : ComponentActivity() {
     private val signalsVm: SignalsViewModel by viewModels()
     private val logVm: SignalLogViewModel by viewModels()
     private val extrasVm: ExtrasViewModel by viewModels()
+    private val roomVm: RoomCheckViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -59,10 +62,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             SignalVisionTheme {
                 var tab by rememberSaveable { mutableStateOf(Tab.SIGNALS) }
+                var roomCheck by rememberSaveable { mutableStateOf(false) }
                 // A tracker alert was tapped: open its finder.
                 val locating by locateRequests.collectAsState()
                 LaunchedEffect(locating) {
                     locating?.let {
+                        roomCheck = false
                         tab = Tab.SIGNALS
                         signalsVm.select(it)
                         locateRequests.value = null
@@ -70,20 +75,45 @@ class MainActivity : ComponentActivity() {
                 }
                 var showAbout by rememberSaveable { mutableStateOf(false) }
                 // Back from another tab returns home first; screens' own back handlers (e.g. closing the finder) win.
-                BackHandler(enabled = tab != Tab.SIGNALS) { tab = Tab.SIGNALS }
+                BackHandler(enabled = tab != Tab.SIGNALS && !roomCheck) { tab = Tab.SIGNALS }
 
-                Column(Modifier.fillMaxSize().background(Blackout.Black)) {
-                    // The tab bar handles the navigation-bar inset, so screens above it don't pad for it again.
-                    Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.navigationBars)) {
-                        when (tab) {
-                            Tab.SIGNALS -> SignalsScreen(signalsVm, onAbout = { showAbout = true })
-                            Tab.AR -> ArScreen(signalsVm, mapVm, logVm)
-                            Tab.MAP -> MapScreen(mapVm, logVm)
-                            Tab.OPTICAL -> DetectScreen(detectVm)
-                            Tab.EXTRAS -> ExtrasScreen(extrasVm)
+                if (roomCheck) {
+                    // Full screen, over the tabs: a focused walk-through.
+                    RoomCheckScreen(
+                        roomVm,
+                        detectVm,
+                        onClose = { roomCheck = false },
+                        onOpenSignal = { id ->
+                            roomCheck = false
+                            tab = Tab.SIGNALS
+                            signalsVm.select(id)
                         }
+                    )
+                } else {
+                    Column(Modifier.fillMaxSize().background(Blackout.Black)) {
+                        // The tab bar handles the navigation-bar inset, so screens above it don't pad for it again.
+                        Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.navigationBars)) {
+                            when (tab) {
+                                Tab.SIGNALS -> SignalsScreen(
+                                    signalsVm,
+                                    onAbout = { showAbout = true },
+                                    onRoomCheck = {
+                                        roomVm.open()
+                                        roomCheck = true
+                                    }
+                                )
+
+                                Tab.AR -> ArScreen(signalsVm, mapVm, logVm)
+
+                                Tab.MAP -> MapScreen(mapVm, logVm)
+
+                                Tab.OPTICAL -> DetectScreen(detectVm)
+
+                                Tab.EXTRAS -> ExtrasScreen(extrasVm)
+                            }
+                        }
+                        NavBar(tab) { tab = it }
                     }
-                    NavBar(tab) { tab = it }
                 }
                 if (showAbout) AboutDialog(onDismiss = { showAbout = false })
             }
