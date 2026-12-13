@@ -7,6 +7,24 @@ plugins {
     alias(libs.plugins.paparazzi)
 }
 
+// App signing key. It stays out of git: the keystore is keystore/signalvision.jks (gitignored) and its password is
+// SIGNING_PASSWORD, read from the environment (CI secrets) or from .env locally. SIGNING_STORE_FILE overrides the path.
+val dotEnv: Map<String, String> =
+    providers
+        .fileContents(rootProject.layout.projectDirectory.file(".env"))
+        .asText.orNull
+        ?.lineSequence()
+        ?.map(String::trim)
+        ?.filter { it.isNotEmpty() && !it.startsWith("#") && '=' in it }
+        ?.associate { it.substringBefore('=').trim() to it.substringAfter('=').trim().removeSurrounding("\"") }
+        .orEmpty()
+
+fun secret(name: String): String? = providers.environmentVariable(name).orNull?.takeIf(String::isNotBlank) ?: dotEnv[name]
+
+val appKeystore = rootProject.layout.projectDirectory.file(secret("SIGNING_STORE_FILE") ?: "keystore/signalvision.jks")
+val appKeyPassword = secret("SIGNING_PASSWORD")
+val hasAppKey = appKeyPassword != null && providers.fileContents(appKeystore).asBytes.isPresent
+
 android {
     namespace = "app.signalvision"
     compileSdk {
@@ -25,23 +43,26 @@ android {
     }
 
     signingConfigs {
-        // Development key, committed on purpose so every build (any machine, any session)
-        // can be installed over the previous one. Use a private key for a store release.
-        create("dev") {
-            storeFile = rootProject.file("keystore/signalvision-dev.jks")
-            storePassword = "signalvision-dev"
-            keyAlias = "signalvision-dev"
-            keyPassword = "signalvision-dev"
+        if (hasAppKey) {
+            create("app") {
+                storeFile = appKeystore.asFile
+                storePassword = appKeyPassword
+                keyAlias = "signalvision"
+                keyPassword = appKeyPassword
+            }
         }
     }
 
+    // Without the private key, builds use Android's debug key: they work, but don't install over real builds.
+    val buildKey = signingConfigs.findByName("app") ?: signingConfigs.getByName("debug")
+
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("dev")
+            signingConfig = buildKey
             applicationIdSuffix = ".debug"
         }
         release {
-            signingConfig = signingConfigs.getByName("dev")
+            signingConfig = buildKey
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

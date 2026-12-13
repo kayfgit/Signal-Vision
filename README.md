@@ -126,8 +126,9 @@ See [CHANGELOG.md](CHANGELOG.md) for details.
 2. On the phone, allow "Install unknown apps" for your browser or file manager, then open the APK.
 3. Requires Android 8.0+ on an ARM phone (virtually all phones).
 
-Every build is signed with the same development key (`keystore/signalvision-dev.jks`), so new builds
-install over old ones without uninstalling.
+Builds from this repo's CI are signed with the app's private key, so new builds install over old ones without
+uninstalling. Builds made without that key (yours, or CI on a fork) use the Android debug key instead: they work,
+but you have to uninstall the other version first.
 
 ## Build
 
@@ -141,6 +142,10 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 ./gradlew :app:lintRelease            # Android Lint
 ./gradlew spotlessApply               # format (ktlint); spotlessCheck verifies
 ```
+
+Signing: with no key set up, builds use the Android debug key. To sign with the app key, put it at
+`keystore/signalvision.jks` and its password in `.env` as `SIGNING_PASSWORD=...` (both are gitignored).
+CI gets them from the `SIGNING_KEYSTORE_BASE64` and `SIGNING_PASSWORD` repository secrets.
 
 To run on an x86 emulator, add `"x86_64"` to `abiFilters` in `app/build.gradle.kts`.
 
