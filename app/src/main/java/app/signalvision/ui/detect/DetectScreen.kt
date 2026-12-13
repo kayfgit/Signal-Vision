@@ -92,8 +92,12 @@ import app.signalvision.ui.startActivitySafely
 import app.signalvision.ui.theme.Blackout
 import kotlin.math.max
 
+/**
+ * The IR / lens scanner. [guide] replaces the mode and sensitivity controls at the bottom (the room check uses it
+ * to show its own step and answers); it gets the modifier to place itself and any camera warning.
+ */
 @Composable
-fun DetectScreen(vm: DetectViewModel) {
+fun DetectScreen(vm: DetectViewModel, guide: (@Composable (Modifier, String?) -> Unit)? = null) {
     val context = LocalContext.current
     var hasPermission by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -109,7 +113,7 @@ fun DetectScreen(vm: DetectViewModel) {
 
     Box(Modifier.fillMaxSize().background(Blackout.Black)) {
         if (hasPermission) {
-            Scanner(vm)
+            Scanner(vm, guide)
         } else {
             PermissionPanel(
                 askedOnce = askedOnce,
@@ -121,12 +125,13 @@ fun DetectScreen(vm: DetectViewModel) {
                 },
                 modifier = Modifier.align(Alignment.Center)
             )
+            guide?.invoke(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing), "Needs camera access")
         }
     }
 }
 
 @Composable
-private fun Scanner(vm: DetectViewModel) {
+private fun Scanner(vm: DetectViewModel, guide: (@Composable (Modifier, String?) -> Unit)?) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
@@ -208,18 +213,25 @@ private fun Scanner(vm: DetectViewModel) {
             StatusPill(analysis, mode)
         }
 
-        ScannerControls(
-            warning = cameraError ?: if (noFlash) "No flashlight on this camera" else null,
-            mode = mode,
-            sensitivity = sensitivity,
-            showRaw = showRaw,
-            useFront = useFront,
-            onMode = vm::setMode,
-            onSensitivity = vm::setSensitivity,
-            onToggleRaw = vm::toggleRaw,
-            onSwitchCamera = vm::switchCamera,
-            modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
-        )
+        if (guide != null) {
+            guide(
+                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing),
+                cameraError ?: if (noFlash) "No flashlight on this camera" else null
+            )
+        } else {
+            ScannerControls(
+                warning = cameraError ?: if (noFlash) "No flashlight on this camera" else null,
+                mode = mode,
+                sensitivity = sensitivity,
+                showRaw = showRaw,
+                useFront = useFront,
+                onMode = vm::setMode,
+                onSensitivity = vm::setSensitivity,
+                onToggleRaw = vm::toggleRaw,
+                onSwitchCamera = vm::switchCamera,
+                modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
+            )
+        }
     }
 }
 
