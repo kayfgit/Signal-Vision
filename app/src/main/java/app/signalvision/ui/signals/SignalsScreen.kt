@@ -44,9 +44,11 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -85,7 +87,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.signalvision.data.BleScanner
 import app.signalvision.data.WifiScanner
+import app.signalvision.log.GuardStatus
 import app.signalvision.log.Recording
+import app.signalvision.log.TrackerGuard
 import app.signalvision.signals.Finder
 import app.signalvision.signals.Identity
 import app.signalvision.signals.SignalKind
@@ -94,13 +98,13 @@ import app.signalvision.signals.Suspicion
 import app.signalvision.signals.Trend
 import app.signalvision.signals.label
 import app.signalvision.signals.makerName
+import app.signalvision.ui.common.FeatureTile
 import app.signalvision.ui.common.Notice
 import app.signalvision.ui.common.RoundButton
 import app.signalvision.ui.common.ScreenHeader
 import app.signalvision.ui.common.Segmented
 import app.signalvision.ui.log.RecordIconButton
 import app.signalvision.ui.log.rememberRecordToggle
-import app.signalvision.ui.roomcheck.RoomCheckChip
 import app.signalvision.ui.startActivitySafely
 import app.signalvision.ui.theme.Blackout
 import app.signalvision.ui.theme.Numeric
@@ -142,6 +146,15 @@ fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit, onRoomCheck: () -> 
     val trackerAlerts by vm.trackerAlerts.collectAsStateWithLifecycle()
     var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
     var detailsOpen by rememberSaveable { mutableStateOf(false) }
+    var guardOpen by rememberSaveable { mutableStateOf(false) }
+    val guard by TrackerGuard.status.collectAsStateWithLifecycle()
+    // Re-checked on every return to the screen (e.g. from settings).
+    var guardProblem by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(guard, guardOpen) {
+        TrackerGuard.load(context)
+        guardProblem = guard.enabled && (TrackerGuard.problem(context) != null || guard.overdue(System.currentTimeMillis()))
+        onPauseOrDispose { }
+    }
     val renaming = renamingId?.let { id -> sources.find { it.id == id } ?: finder?.source?.takeIf { it.id == id } }
 
     fun open(action: String) = context.startActivitySafely(Intent(action))
@@ -176,7 +189,7 @@ fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit, onRoomCheck: () -> 
                 }
             }
         } else {
-            ListHeader(sources, onAbout, onRoomCheck)
+            ListHeader(sources, onAbout, onRoomCheck, guard, guardProblem, onGuard = { guardOpen = true })
         }
 
         banners(wifiState, bleState).forEach { b ->
@@ -226,22 +239,49 @@ fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit, onRoomCheck: () -> 
         }
     }
 
+    if (guardOpen) TrackerGuardSheet(onDismiss = { guardOpen = false })
     renaming?.let { s -> RenameSheet(s, onSave = { vm.rename(s.id, it) }, onDismiss = { renamingId = null }) }
     finder?.source?.takeIf { detailsOpen && selectedId != null }?.let { s -> DetailsSheet(s, onDismiss = { detailsOpen = false }) }
 }
 
 @Composable
-internal fun ListHeader(sources: List<SignalSource>, onAbout: () -> Unit, onRoomCheck: () -> Unit = {}) {
+internal fun ListHeader(
+    sources: List<SignalSource>,
+    onAbout: () -> Unit,
+    onRoomCheck: () -> Unit = {},
+    guard: GuardStatus = GuardStatus(),
+    guardProblem: Boolean = false,
+    onGuard: () -> Unit = {}
+) {
     val flagged = sources.count { it.assessment.level != Suspicion.NONE }
     ScreenHeader(
         title = "Signals",
         subtitle = if (sources.isEmpty()) "Listening" else "${sources.size} nearby",
         subtitleAlert = if (flagged > 0) "$flagged camera-like" else null
     ) {
-        RoomCheckChip(onRoomCheck, Modifier.padding(end = 4.dp))
         val recording by Recording.state.collectAsStateWithLifecycle()
         RecordIconButton(recording, rememberRecordToggle())
         IconButton(onClick = onAbout) { Icon(Icons.Outlined.Info, "About", tint = Blackout.TextDim) }
+    }
+    // The two "am I being watched or followed?" tools, up front.
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FeatureTile(Icons.Outlined.CenterFocusWeak, "Room check", "2-minute check", onRoomCheck, Modifier.weight(1f))
+        FeatureTile(
+            Icons.Outlined.Shield,
+            "Tracker Guard",
+            when {
+                !guard.enabled -> "Off"
+                guardProblem -> "Needs attention"
+                else -> "On"
+            },
+            onGuard,
+            Modifier.weight(1f),
+            statusColor = when {
+                !guard.enabled -> Blackout.TextFaint
+                guardProblem -> Blackout.Amber
+                else -> Blackout.Green
+            }
+        )
     }
 }
 

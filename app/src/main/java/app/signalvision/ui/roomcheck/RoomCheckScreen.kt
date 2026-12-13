@@ -61,7 +61,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -518,21 +517,5 @@ private fun FindingRow(f: Finding, onOpenSignal: (String) -> Unit) {
             Spacer(Modifier.width(8.dp))
             Icon(Icons.AutoMirrored.Outlined.ArrowForward, "Find it", tint = Blackout.TextDim, modifier = Modifier.size(18.dp))
         }
-    }
-}
-
-/** Shown in the Signals header: opens the room check. */
-@Composable
-fun RoomCheckChip(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .background(Blackout.Surface, RoundedCornerShape(50))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Outlined.CenterFocusWeak, null, tint = Blackout.Text, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("Room check", style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
 }

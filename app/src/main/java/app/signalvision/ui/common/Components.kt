@@ -269,3 +269,47 @@ fun Sheet(
         }
     }
 }
+
+/**
+ * A big tap target for a main feature: icon, name and a short state line under it ([status] with a [statusColor]
+ * dot, e.g. "On" in green).
+ */
+@Composable
+fun FeatureTile(
+    icon: ImageVector,
+    title: String,
+    status: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    statusColor: Color? = null
+) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(Blackout.Surface)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(34.dp).background(Blackout.SurfaceHigh, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Blackout.Text, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (statusColor != null) {
+                    Dot(statusColor, 6.dp)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    status,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Blackout.TextDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}

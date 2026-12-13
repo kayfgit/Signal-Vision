@@ -329,7 +329,7 @@ fun AboutDialog(onDismiss: () -> Unit) {
                 AboutLine("Listens only", "Never connects to devices, networks or camera feeds.")
                 AboutLine(
                     "Stays on your phone",
-                    "Scans, recordings, your cameras, camera and microphone analysis. Only the map area you view " +
+                    "Scans, recordings, Tracker Guard's checks, your cameras, camera and microphone analysis. Only the map area you view " +
                         "is sent, to look up cameras (QLever or Overpass) and load tiles."
                 )
                 AboutLine(

@@ -65,7 +65,7 @@ class SignalsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val dao = SignalLogDb.get(app).dao()
 
-    /** Trackers that seem to be travelling with you (watched while recording). */
+    /** Trackers that seem to be travelling with you (watched while recording, and by Tracker Guard). */
     val trackerAlerts: StateFlow<List<TrackerAlert>> = TrackerAlerts.alerts
 
     /** Names you gave signals, by id. */
@@ -76,6 +76,8 @@ class SignalsViewModel(app: Application) : AndroidViewModel(app) {
     private var tickJob: Job? = null
 
     init {
+        // Alerts raised by Tracker Guard while the app was closed.
+        TrackerAlerts.prepare(app)
         // A rename shows straight away, not at the next tick.
         viewModelScope.launch { names.collect { if (tickJob != null) tick() } }
     }
@@ -127,14 +129,14 @@ class SignalsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** "It's mine": stop alerting about this tracker. */
-    fun ignoreTracker(id: String) = TrackerAlerts.ignore(getApplication(), id, SystemClock.elapsedRealtime())
+    fun ignoreTracker(id: String) = TrackerAlerts.ignore(getApplication(), id)
 
     /** The latest reading of one source (thread-safe; used by the AR view on its render thread). */
     fun latest(id: String): RssiSample? = store.latest(id)
 
     private fun tick() {
         val now = SystemClock.elapsedRealtime()
-        TrackerAlerts.refresh(now)
+        TrackerAlerts.refresh()
         val list = SignalNames.apply(store.snapshot(now), names.value)
         _sources.value = list
         val id = _selectedId.value ?: return
