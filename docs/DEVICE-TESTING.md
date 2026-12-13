@@ -75,6 +75,27 @@ The app opens on the **SIGNALS** tab. Allow location and "Nearby devices".
 | S23 | Same walk with tags you only pass (parked cars, shops) | No alert |
 | S24 | Tap "It's mine" on the card | Card and notification go away and stay away, also after restarting the app |
 
+## Tracker Guard checklist
+
+You need a tracker that isn't yours in the app (a friend's AirTag, or your own Tile/AirTag away from its owner phone
+so it sends its "lost" signal) and a trip of 15+ minutes across at least 750 m (bus, car, a walk).
+
+| # | Test | Expected |
+| --- | --- | --- |
+| TG1 | Signals: the row under the header | *Room check* and *Tracker Guard · Off* |
+| TG2 | Tap Tracker Guard, switch it on | Asks for location / nearby devices if needed, then "Allow all the time" (Android 11+ opens a settings page), then notifications. Each refusal shows an amber line with *Allow* |
+| TG3 | With everything allowed | Green dot, *Checked just now · N trackers nearby* within a minute; the tile says *On* |
+| TG4 | *Check now* with a tracker next to the phone | The count goes up within ~30 s |
+| TG5 | Turn Bluetooth off, reopen the sheet | *Bluetooth is off · Turn on*, the tile says *Needs attention* |
+| TG6 | Close the app (swipe it away) and carry the tracker on the trip | A *A tracker may be following you* notification after the 3rd place, typically 30–60 min in. Note the time |
+| TG7 | Tap the notification | Signals opens on the tracker's finder |
+| TG8 | Restart the phone, wait 30 min | *Checked N min ago* keeps updating (the check survives a restart) |
+| TG9 | Leave the phone idle overnight | Next morning the sheet doesn't warn *No check for over 3 hours* (if it does, note the phone's battery settings) |
+| TG10 | Switch it off | The tile says *Off*, no more checks (*Checked …* stops changing) |
+| TG11 | Battery | Settings › Battery: the app's use over a day with Tracker Guard on (goal: under 2%) |
+
+Report: phone model, Android version, TG6 timing, TG11 percentage.
+
 ## Room check checklist
 
 Tap *Room check* at the top of Signals. Try it once in a room with nothing special, and once with a camera or

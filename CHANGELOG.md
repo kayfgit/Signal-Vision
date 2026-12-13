@@ -4,6 +4,46 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.19.0] - 2026-12-13
+
+**TL;DR**
+- New **Tracker Guard**: switch it on once and the app checks for item trackers in the background, every 15
+  minutes or so, even when it's closed. If an AirTag, SmartTag, Tile or similar tag keeps turning up in different
+  places you go, you get the same warning as before. Until now that only worked while you were recording.
+- Each check is short (10 seconds of listening for trackers only, plus one location fix), so it's light on battery.
+  What it heard stays on the phone and is forgotten after 4 hours.
+- It needs location set to "Allow all the time"; the Tracker Guard sheet walks you through that, and says plainly
+  when something (Bluetooth off, battery saving) stops it.
+- Not tested on a phone yet.
+
+### Added
+- Tracker Guard (`log/TrackerGuard.kt`): a persisted periodic job (`JobScheduler`, 15 min) that runs a 10 s
+  low-latency Bluetooth scan with hardware filters for trackers only (`signals/TrackerFilters.kt`: Find My 0x12
+  messages, SmartTag, Tile, Chipolo, Pebblebee, Find Hub), takes one location fix (fused or network provider first,
+  then GPS, 20 s each; a fix under 2 minutes old as a fallback) and feeds `TrackerAlerts` with a gate for coarser
+  fixes (up to 100 m, 3 minutes old). Records when it last ran, trackers heard and what stopped it.
+- A row under the Signals header with *Room check* and *Tracker Guard* (Off / On / Needs attention). The Room check
+  button moved here from the header.
+- Tracker Guard sheet: switch, a walk-through for location, "Allow all the time" location and notifications, fixes
+  for Bluetooth or location being off, "Check now", a warning when no check ran for 3 hours (battery saving), and
+  what it does and can miss.
+- Permissions: `ACCESS_BACKGROUND_LOCATION` (Tracker Guard only) and `RECEIVE_BOOT_COMPLETED` (so the check survives
+  a restart).
+- Tests: the filters let every tracker kind through and not earbuds or beacons; checks minutes apart add up across
+  restarts; restoring forgets what's too old; the status line. 3 screenshot tests of the sheet.
+
+### Changed
+- `TrackerAlerts` keeps what it has heard in a file (`tracker-watch.json`, app storage, not backed up) and uses
+  clock time instead of time since boot, so a restart doesn't lose it. Alerts raised in the background show in the
+  app as soon as it opens.
+- `BleScanner.toObservation` is shared with Tracker Guard. The About text mentions Tracker Guard's checks.
+- Version 0.19.0 (versionCode 23).
+
+### Known issues
+- Not tested on a phone yet. Android may run checks less often when the phone is idle (Doze) or on phones with
+  strict battery saving. Trackers that change their address every few minutes (Samsung SmartTag) look like a new
+  tag at each check, so they may never reach 3 places.
+
 ## [0.18.0] - 2026-12-13
 
 **TL;DR**

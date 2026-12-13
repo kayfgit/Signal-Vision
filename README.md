@@ -3,6 +3,7 @@
 **TL;DR**
 - An Android app that shows the invisible signals around you: the Wi-Fi networks and Bluetooth devices nearby, which way and how far away they are (a guided finder with a big arrow), how strong they are in the room (in AR), where they are on a map as you walk around, and infrared light.
 - Signals that look like they come from cameras are flagged, and a map shows the cameras volunteers have mapped on OpenStreetMap.
+- **Tracker Guard**: switch it on once and the app checks for trackers in the background, warning you if an AirTag or similar tag seems to be following you, even with the app closed.
 - **Room check**: a guided two-minute check of a hotel room or rental for camera signals, trackers, lenses and night-vision lights, with an honest answer at the end.
 - It only listens: it never connects to devices or networks, and everything stays on the phone.
 - Steps 1–4 of the plan in [docs/HANDOFF.md](docs/HANDOFF.md) are done, plus an AR view. Next: adding your own cameras to the map.
@@ -17,7 +18,15 @@ camera-like or destructive, amber for warnings, green for good, plus the signal-
 camera and the map float on translucent black. Screenshot tests render every main screen with sample data
 (`app/src/test/snapshots/images/`), so changes to the look show up in review.
 
-## Features (v0.18.0)
+## Features (v0.19.0)
+
+**Tracker Guard** (button at the top of Signals): tracker alerts without recording. About every 15 minutes
+(Android's job scheduler decides, and waits longer when the phone is idle) the app listens for 10 seconds for
+trackers only (AirTag and other Find My tags, Samsung SmartTag, Tile, Chipolo, Pebblebee, Find Hub tags) and takes one
+location fix, from Wi-Fi and cell towers when it can. What it heard is kept in a small file on the phone, so checks
+add up even though each may run in a fresh start of the app. The same rule as recording raises the alert. Needs
+location set to "Allow all the time" (the sheet walks you through it) and notifications for the alert. Trackers that
+change their address every few minutes (Samsung SmartTag) can be missed.
 
 **Room check** (button at the top of Signals): a guided check for a hotel room or rental, full screen, about two
 minutes.
@@ -47,9 +56,10 @@ The app has five tabs.
     Networks from the same router are grouped ("Same router as Home-5G").
   - The info button in the finder shows everything a signal broadcasts: security, channel, Wi-Fi standard, devices
     connected, how busy the channel is, country, setup info (device name, maker, model), maker and address details.
-  - **Tracker alerts** (while recording): when an AirTag, SmartTag, Tile or similar tag keeps turning up in
-    different places you go (3 places at least 250 m apart over 10+ minutes), a notification and a red card warn
-    you. "Find it" opens its finder; "It's mine" stops alerts about it.
+  - **Tracker alerts**: when an AirTag, SmartTag, Tile or similar tag keeps turning up in different places you go
+    (3 places at least 250 m apart over 10+ minutes), a notification and a red card warn you. "Find it" opens its
+    finder; "It's mine" stops alerts about it. They work while recording, and with **Tracker Guard** on, also while
+    the app is closed.
   - Name signals ("My watch") from the pencil in the finder or by long-pressing a row; names are saved on the phone and
     show everywhere, including Locate and the signal log.
   - Only sees devices that broadcast their own network or Bluetooth signal; Wi-Fi is limited to ~4 scans per 2 minutes
@@ -186,6 +196,9 @@ Gradle 9.9 / AGP 9.5. Native Kotlin was chosen because later steps need low-leve
 - The scanner analyses camera frames in memory on the phone. Nothing is recorded, saved or uploaded.
 - The signal scan only reads what Wi-Fi networks and Bluetooth devices broadcast openly. It never connects,
   pairs or sends anything to them, and the list (addresses included) stays in memory on the phone.
+- Tracker Guard is off until you turn it on. It keeps only the trackers heard (address-based id and name), where you
+  were when you heard them (one point per 250 m) and when, in a file on the phone that forgets anything older than
+  4 hours.
 - Recording is off until you start it. The signal log (signal addresses and names, strength, GPS position, time)
   is stored in a database on the phone only, excluded from backups, and can be deleted from the map's signal log.
 - Cameras you add stay on the phone (same database) unless you export them or add them to OpenStreetMap yourself.
