@@ -4,6 +4,18 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+**TL;DR**
+- The app is now signed with a private key instead of one stored in the code, so the code can be made public safely.
+- Because the key changed, phones with an older build need to uninstall it once before installing a new one.
+
+### Changed
+- Signing key moved out of the repository. Builds read `keystore/signalvision.jks` and `SIGNING_PASSWORD` (from `.env`
+  locally, from repository secrets in CI). Without them, builds fall back to the Android debug key.
+- The old development key (`keystore/signalvision-dev.jks`) was removed from the repository and its history, and is
+  no longer used.
+
 ## [0.10.0] - 2026-12-09
 
 **TL;DR**
