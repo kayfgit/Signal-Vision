@@ -75,6 +75,32 @@ The app opens on the **SIGNALS** tab. Allow location and "Nearby devices".
 | S23 | Same walk with tags you only pass (parked cars, shops) | No alert |
 | S24 | Tap "It's mine" on the card | Card and notification go away and stay away, also after restarting the app |
 
+## Room check checklist
+
+Tap *Room check* at the top of Signals. Try it once in a room with nothing special, and once with a camera or
+camera-like network nearby if you have one (a phone hotspot renamed `IPC365-TEST` works as a stand-in) and a tracker
+that isn't named in the app.
+
+| # | Test | Expected |
+| --- | --- | --- |
+| RC1 | Open it | Full screen, no tab bar: *Room check*, three steps, *Start*. Close (X) and Back return to Signals |
+| RC2 | *Start* | *Listening* with a ring filling over 40 s, a count of signals heard, *Camera-like* and *Trackers* tiles. Asks for location / nearby devices if not allowed yet |
+| RC3 | Wait 15 s | The button changes from *Ns left* to *Done · Ns left*. At 40 s it moves on by itself |
+| RC4 | Leave the app during *Listening* and come back | The ring paused and continues |
+| RC5 | Lens step | Camera with the flash blinking, the guide card at the bottom, *2 of 3*. *Nothing* moves on |
+| RC6 | IR step | Flash off, *3 of 3*, the camera switch works. *Nothing* shows the result |
+| RC7 | Clean room, answer *Nothing* twice | Green *Nothing found*, three steps listed, the *What a phone can't see* section |
+| RC8 | With `IPC365-TEST` close by | Red *Something to check*, *Camera-like network: IPC365-TEST* with "Strong signal" |
+| RC9 | Same, hotspot two rooms away | Amber *Worth a look* with "Weak signal" (note the dBm in Signals if it comes out red) |
+| RC10 | With an unnamed tracker nearby | *Tracker nearby: AirTag* (or Tile…), amber. Name it in the finder, run again: it's gone from the result |
+| RC11 | Tap a finding | Back on Signals with that signal's finder open |
+| RC12 | *Share* | The share sheet with a text report: result, findings, steps, limits. No addresses |
+| RC13 | Answer *I saw one* on the lens step | Red, *You saw a possible lens* at the top |
+| RC14 | Skip everything | *Check not finished* |
+| RC15 | Open the IR / Lens tab afterwards | Same mode as before the room check |
+
+Report: phone model, RC8/RC9 strongest levels, and anything that read wrong or felt slow.
+
 ## Locate checklist
 
 Tap the second tab (the cube icon). It opens in **Locate**; *AR view* is the other half of the switch at the bottom.

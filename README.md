@@ -3,6 +3,7 @@
 **TL;DR**
 - An Android app that shows the invisible signals around you: the Wi-Fi networks and Bluetooth devices nearby, which way and how far away they are (a guided finder with a big arrow), how strong they are in the room (in AR), where they are on a map as you walk around, and infrared light.
 - Signals that look like they come from cameras are flagged, and a map shows the cameras volunteers have mapped on OpenStreetMap.
+- **Room check**: a guided two-minute check of a hotel room or rental for camera signals, trackers, lenses and night-vision lights, with an honest answer at the end.
 - It only listens: it never connects to devices or networks, and everything stays on the phone.
 - Steps 1–4 of the plan in [docs/HANDOFF.md](docs/HANDOFF.md) are done, plus an AR view. Next: adding your own cameras to the map.
 - To try it, install the APK from the latest CI run (or build it yourself, see below).
@@ -16,7 +17,19 @@ camera-like or destructive, amber for warnings, green for good, plus the signal-
 camera and the map float on translucent black. Screenshot tests render every main screen with sample data
 (`app/src/test/snapshots/images/`), so changes to the look show up in review.
 
-## Features (v0.16.0)
+## Features (v0.18.0)
+
+**Room check** (button at the top of Signals): a guided check for a hotel room or rental, full screen, about two
+minutes.
+1. *Listen* (40 s): walk around while it listens. Camera-like signals and trackers are rated by how sure the app is
+   and how strong they got (strong means probably in the room or right next to it).
+2. *Look for lenses*: the lens scanner with the flash blinking and a list of places to point it at.
+3. *Look in the dark*: the IR scanner, lights off.
+
+You answer the two camera steps yourself (*Nothing* / *I saw one* / *Skip*); the scanner's rings are only hints. The
+result says *Nothing found*, *Worth a look* or *Something to check*, lists what was found (tap one to find it), and
+always lists what no phone can see (cameras on the building's Wi-Fi, wired cameras, covered lenses). *Share* sends
+it as text without addresses or location.
 
 The app has five tabs.
 

@@ -4,6 +4,46 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.18.0] - 2026-12-13
+
+**TL;DR**
+- New **Room check**: a guided two-minute check for a hotel room or rental, opened from the top of the Signals
+  screen. It listens for camera-like signals and trackers while you walk around, then walks you through looking
+  for camera lenses with the flash and for night-vision lights in the dark.
+- It ends with one plain answer (*Nothing found*, *Worth a look* or *Something to check*), what it found, and what
+  a phone can't see, so "nothing found" is never read as "no cameras here". The report can be shared as text.
+- Tap anything it found to jump straight to the finder for that signal.
+- Not tested on a phone yet.
+
+### Added
+- Room check (`roomcheck/RoomCheck.kt`, `ui/roomcheck/`): full screen over the tabs, three steps.
+  - *Listen* (40 s, can finish after 15 s): keeps each signal's strongest level while you walk. Camera-like signals
+    are rated by how sure the app is and how close: likely and stronger than -67 dBm is *Something to check* (red),
+    likely but weaker, or only possible but close, is *Worth a look* (amber), the rest is shown in grey.
+    Trackers (AirTag, SmartTag, Tile…) stronger than -75 dBm are *Worth a look* unless you named them or said
+    "It's mine" in a tracker alert.
+  - *Look for lenses*: the scanner in *Lens · blink* mode with a guide card (where to point it, what a lens looks
+    like) and three answers: *Skip*, *I saw one*, *Nothing*. Rings the scanner draws are called hints, since it
+    still marks harmless reflections.
+  - *Look in the dark*: the scanner in *IR* mode, with a camera switch (the selfie camera often sees IR better).
+  - Result: verdict, findings (tap to open the finder), how each step went, and three limits of any phone check.
+    *Share* sends a text report with network and device names but no addresses or location. *Again* starts over.
+  - The IR / Lens tab is put back in the mode you left it in.
+- A *Room check* button in the Signals header.
+- Tests: 11 for the rating, ordering, verdict and report text, and 5 screenshot tests of the room check's screens.
+
+### Fixed
+- Camera-like reasons said "Name looks like a IP camera"; they now use "an" before a vowel. Test added first.
+
+### Changed
+- The scanner screen can show a different panel at the bottom instead of its controls (used by the room check).
+- Screenshots of the Signals list updated for the new button. Version 0.18.0 (versionCode 22).
+
+### Known issues
+- Not tested on a phone yet. A Wi-Fi scan only sees cameras that broadcast their own network (setup mode, cheap
+  cameras); the result says so. The lens step inherits the scanner's false marks (open since 0.2.0), which is why
+  you give the answer, not the scanner.
+
 ## [0.17.1] - 2026-12-12
 
 **TL;DR**
