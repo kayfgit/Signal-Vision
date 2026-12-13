@@ -1,6 +1,7 @@
 package app.signalvision.signals
 
 import app.signalvision.data.Geo
+import kotlinx.serialization.Serializable
 
 /** A tracker that has been near you in several different places. */
 data class TrackerAlert(
@@ -44,6 +45,22 @@ class TrackerWatch(
 ) {
     private class Place(val lat: Double, val lon: Double)
 
+    /** What [save] keeps: enough to carry on after the app was closed. Positions only, no addresses beyond the ids. */
+    @Serializable
+    data class Saved(val tracks: List<SavedTrack> = emptyList())
+
+    @Serializable
+    data class SavedTrack(
+        val id: String,
+        val label: String,
+        val firstMs: Long,
+        val firstWallMs: Long,
+        val lastMs: Long,
+        val alerted: Boolean,
+        /** lat, lon pairs. */
+        val places: List<Double>
+    )
+
     private class Track(var label: String, val firstMs: Long, val firstWallMs: Long) {
         val places = ArrayList<Place>()
         var lastMs = firstMs
@@ -83,6 +100,25 @@ class TrackerWatch(
 
     fun ignoreAll(ids: Collection<String>) {
         ignored += ids
+    }
+
+    /** The trackers still remembered at [nowMs] (heard within [forgetMs]). */
+    fun save(nowMs: Long): Saved = Saved(
+        tracks.filter { (_, t) -> nowMs - t.lastMs <= forgetMs }.map { (id, t) ->
+            SavedTrack(id, t.label, t.firstMs, t.firstWallMs, t.lastMs, t.alerted, t.places.flatMap { listOf(it.lat, it.lon) })
+        }
+    )
+
+    /** Picks up from [save]; anything not heard within [forgetMs] of [nowMs] is dropped. Times must be on the same clock. */
+    fun restore(saved: Saved, nowMs: Long) {
+        for (s in saved.tracks) {
+            if (nowMs - s.lastMs > forgetMs || s.id in tracks) continue
+            val t = Track(s.label, s.firstMs, s.firstWallMs)
+            t.lastMs = s.lastMs
+            t.alerted = s.alerted
+            s.places.chunked(2).filter { it.size == 2 }.forEach { (lat, lon) -> t.places += Place(lat, lon) }
+            tracks[s.id] = t
+        }
     }
 
     private fun raises(t: Track) = t.places.size >= minPlaces && t.lastMs - t.firstMs >= minDurationMs

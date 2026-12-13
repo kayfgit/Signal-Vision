@@ -101,4 +101,41 @@ class TrackerWatchTest {
         )
         assertEquals("at 3 places over 10 min, up to 640 m apart", TrackerAlert("x", "Tile tracker", 3, 648.0, 10 * min, 0).summary)
     }
+
+    @Test
+    fun checksMinutesApartAddUpAcrossRestarts() {
+        // Tracker Guard: each check may run in a fresh process, so the watch is saved and read back in between.
+        val json = kotlinx.serialization.json.Json
+        var saved = ""
+        fun check(m: Double, minutes: Long): TrackerAlert? {
+            val w = TrackerWatch()
+            if (saved.isNotEmpty()) w.restore(json.decodeFromString<TrackerWatch.Saved>(saved), minutes * min)
+            return w.at(m, minutes).also { saved = json.encodeToString(w.save(minutes * min)) }
+        }
+        assertNull(check(0.0, 0))
+        assertNull(check(600.0, 15))
+        val alert = check(1_500.0, 30)
+        assertNotNull(alert)
+        assertEquals(3, alert!!.places)
+        assertEquals(30, alert.minutes)
+    }
+
+    @Test
+    fun restoringForgetsWhatIsTooOldAndKeepsAlerts() {
+        val w = TrackerWatch()
+        w.at(0.0, 0, id = "BLE:old")
+        w.at(0.0, 0)
+        w.at(400.0, 5)
+        w.at(800.0, 12)
+        val saved = w.save(12 * min)
+        val later = TrackerWatch()
+        later.restore(saved, 12 * min + TrackerWatch.FORGET_MS - 1)
+        // The alert survives (raised once: no new alert for the same tag), the other tag is still remembered...
+        assertEquals(listOf("BLE:t"), later.alerts(12 * min + TrackerWatch.FORGET_MS - 1).map { it.id })
+        assertNull(later.at(1_200.0, 13))
+        // ...until it hasn't been heard for too long.
+        val muchLater = TrackerWatch()
+        muchLater.restore(later.save(13 * min), 13 * min + TrackerWatch.FORGET_MS + 1)
+        assertTrue(muchLater.save(13 * min + TrackerWatch.FORGET_MS + 1).tracks.isEmpty())
+    }
 }
