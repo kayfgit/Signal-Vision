@@ -39,4 +39,10 @@ class CameraHeuristicsTest {
         listOf("TP-Link_5G_ABCD", "NET_2G1A2B3C", "VIVOFIBRA-1234", "Galaxy S24", "Camila iPhone", "Cambridge Guest", "Hikari", null, "")
             .forEach { assertEquals(it.toString(), Suspicion.NONE, level(it, tpLink.takeIf { _ -> it?.startsWith("TP") == true })) }
     }
+
+    @Test fun reasonUsesTheRightArticle() {
+        assertEquals("Name looks like an IP camera", CameraHeuristics.assess("IPC365-7F2A", null).reasons.single())
+        assertEquals("Name looks like an EZVIZ", CameraHeuristics.assess("EZVIZ_C6N", null).reasons.single())
+        assertEquals("Name looks like a Hikvision", CameraHeuristics.assess("HIK-1234", null).reasons.single())
+    }
 }
