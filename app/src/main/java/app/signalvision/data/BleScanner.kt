@@ -14,6 +14,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.core.util.size
+import app.signalvision.signals.Advert
 import app.signalvision.signals.Observation
 import app.signalvision.signals.SignalKind
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,20 +105,24 @@ class BleScanner(context: Context, private val onResult: (Observation) -> Unit) 
         _state.value = State.IDLE
     }
 
-    private fun toObservation(r: ScanResult): Observation {
-        val record = r.scanRecord
-        val makers = record?.manufacturerSpecificData
-        val ids = if (makers == null) emptyList() else List(makers.size) { makers.keyAt(it) }
-        val public = if (Build.VERSION.SDK_INT >= 35) r.device.addressType == BluetoothDevice.ADDRESS_TYPE_PUBLIC else null
-        return Observation(
-            kind = SignalKind.BLE,
-            address = r.device.address,
-            name = record?.deviceName,
-            rssi = r.rssi,
-            timeMs = r.timestampNanos / 1_000_000, // nanoseconds since boot
-            companyIds = ids,
-            txPower = record?.txPowerLevel?.takeIf { it != Int.MIN_VALUE && it != 127 },
-            addressIsPublic = public
-        )
+    companion object {
+        /** What a scan result says, as the app keeps it. */
+        fun toObservation(r: ScanResult): Observation {
+            val record = r.scanRecord
+            val makers = record?.manufacturerSpecificData
+            val ids = if (makers == null) emptyList() else List(makers.size) { makers.keyAt(it) }
+            val public = if (Build.VERSION.SDK_INT >= 35) r.device.addressType == BluetoothDevice.ADDRESS_TYPE_PUBLIC else null
+            return Observation(
+                kind = SignalKind.BLE,
+                address = r.device.address,
+                name = record?.deviceName,
+                rssi = r.rssi,
+                timeMs = r.timestampNanos / 1_000_000, // nanoseconds since boot
+                companyIds = ids,
+                txPower = record?.txPowerLevel?.takeIf { it != Int.MIN_VALUE && it != 127 },
+                addressIsPublic = public,
+                advert = Advert.parse(record?.bytes)
+            )
+        }
     }
 }

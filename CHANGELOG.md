@@ -16,6 +16,415 @@ All notable changes to this project are listed here. The format follows
 - The old development key (`keystore/signalvision-dev.jks`) was removed from the repository and its history, and is
   no longer used.
 
+## [0.19.0] - 2026-12-13
+
+**TL;DR**
+- New **Tracker Guard**: switch it on once and the app checks for item trackers in the background, every 15
+  minutes or so, even when it's closed. If an AirTag, SmartTag, Tile or similar tag keeps turning up in different
+  places you go, you get the same warning as before. Until now that only worked while you were recording.
+- Each check is short (10 seconds of listening for trackers only, plus one location fix), so it's light on battery.
+  What it heard stays on the phone and is forgotten after 4 hours.
+- It needs location set to "Allow all the time"; the Tracker Guard sheet walks you through that, and says plainly
+  when something (Bluetooth off, battery saving) stops it.
+- Not tested on a phone yet.
+
+### Added
+- Tracker Guard (`log/TrackerGuard.kt`): a persisted periodic job (`JobScheduler`, 15 min) that runs a 10 s
+  low-latency Bluetooth scan with hardware filters for trackers only (`signals/TrackerFilters.kt`: Find My 0x12
+  messages, SmartTag, Tile, Chipolo, Pebblebee, Find Hub), takes one location fix (fused or network provider first,
+  then GPS, 20 s each; a fix under 2 minutes old as a fallback) and feeds `TrackerAlerts` with a gate for coarser
+  fixes (up to 100 m, 3 minutes old). Records when it last ran, trackers heard and what stopped it.
+- A row under the Signals header with *Room check* and *Tracker Guard* (Off / On / Needs attention). The Room check
+  button moved here from the header.
+- Tracker Guard sheet: switch, a walk-through for location, "Allow all the time" location and notifications, fixes
+  for Bluetooth or location being off, "Check now", a warning when no check ran for 3 hours (battery saving), and
+  what it does and can miss.
+- Permissions: `ACCESS_BACKGROUND_LOCATION` (Tracker Guard only) and `RECEIVE_BOOT_COMPLETED` (so the check survives
+  a restart).
+- Tests: the filters let every tracker kind through and not earbuds or beacons; checks minutes apart add up across
+  restarts; restoring forgets what's too old; the status line. 3 screenshot tests of the sheet.
+
+### Changed
+- `TrackerAlerts` keeps what it has heard in a file (`tracker-watch.json`, app storage, not backed up) and uses
+  clock time instead of time since boot, so a restart doesn't lose it. Alerts raised in the background show in the
+  app as soon as it opens.
+- `BleScanner.toObservation` is shared with Tracker Guard. The About text mentions Tracker Guard's checks.
+- Version 0.19.0 (versionCode 23).
+
+### Known issues
+- Not tested on a phone yet. Android may run checks less often when the phone is idle (Doze) or on phones with
+  strict battery saving. Trackers that change their address every few minutes (Samsung SmartTag) look like a new
+  tag at each check, so they may never reach 3 places.
+
+## [0.18.0] - 2026-12-13
+
+**TL;DR**
+- New **Room check**: a guided two-minute check for a hotel room or rental, opened from the top of the Signals
+  screen. It listens for camera-like signals and trackers while you walk around, then walks you through looking
+  for camera lenses with the flash and for night-vision lights in the dark.
+- It ends with one plain answer (*Nothing found*, *Worth a look* or *Something to check*), what it found, and what
+  a phone can't see, so "nothing found" is never read as "no cameras here". The report can be shared as text.
+- Tap anything it found to jump straight to the finder for that signal.
+- Not tested on a phone yet.
+
+### Added
+- Room check (`roomcheck/RoomCheck.kt`, `ui/roomcheck/`): full screen over the tabs, three steps.
+  - *Listen* (40 s, can finish after 15 s): keeps each signal's strongest level while you walk. Camera-like signals
+    are rated by how sure the app is and how close: likely and stronger than -67 dBm is *Something to check* (red),
+    likely but weaker, or only possible but close, is *Worth a look* (amber), the rest is shown in grey.
+    Trackers (AirTag, SmartTag, Tile…) stronger than -75 dBm are *Worth a look* unless you named them or said
+    "It's mine" in a tracker alert.
+  - *Look for lenses*: the scanner in *Lens · blink* mode with a guide card (where to point it, what a lens looks
+    like) and three answers: *Skip*, *I saw one*, *Nothing*. Rings the scanner draws are called hints, since it
+    still marks harmless reflections.
+  - *Look in the dark*: the scanner in *IR* mode, with a camera switch (the selfie camera often sees IR better).
+  - Result: verdict, findings (tap to open the finder), how each step went, and three limits of any phone check.
+    *Share* sends a text report with network and device names but no addresses or location. *Again* starts over.
+  - The IR / Lens tab is put back in the mode you left it in.
+- A *Room check* button in the Signals header.
+- Tests: 11 for the rating, ordering, verdict and report text, and 5 screenshot tests of the room check's screens.
+
+### Fixed
+- Camera-like reasons said "Name looks like a IP camera"; they now use "an" before a vowel. Test added first.
+
+### Changed
+- The scanner screen can show a different panel at the bottom instead of its controls (used by the room check).
+- Screenshots of the Signals list updated for the new button. Version 0.18.0 (versionCode 22).
+
+### Known issues
+- Not tested on a phone yet. A Wi-Fi scan only sees cameras that broadcast their own network (setup mode, cheap
+  cameras); the result says so. The lens step inherits the scanner's false marks (open since 0.2.0), which is why
+  you give the answer, not the scanner.
+
+## [0.17.1] - 2026-12-12
+
+**TL;DR**
+- Zoomed all the way out, the map said "Loading cameras" and then showed nothing. The server was fine; the app was
+  reading its answer in a way Android doesn't allow, so every zoomed-out load failed.
+- Fixed: zoomed out, the bubbles with camera counts now appear (the whole world in about 3 seconds in a test from
+  here), and a whole country still loads at once.
+- If loading ever fails again, the top of the map now says "Couldn't load · Retry" instead of going quiet.
+
+### Fixed
+- `CameraRepository.ensureOverview` called QLever from the map's main thread. Android forbids reading a network
+  answer there (`NetworkOnMainThreadException`), so the request failed after downloading. Requests now run on a
+  background thread with a 45 s limit; parsing and saving the overview cache moved off the main thread too.
+  The close-in loader was never affected (it already moved to a background thread).
+- A failed zoomed-out load shows *Couldn't load · Retry* (tap retries at once) instead of *Zoom in to see cameras*.
+- 2 tests: the server is asked off the caller's thread (failed before the fix), and a failure keeps its reason.
+
+## [0.17.0] - 2026-12-11
+
+**TL;DR**
+- The AR glow no longer floods the room. It stays black and white until the app has narrowed the source down to a
+  small area, then colours just that area, and the card says when the colour is still coming. In tests the
+  coloured area at 30 seconds went from about 33 m² to under 1 m², and colour in the wrong place got rarer.
+- The marker now sits on the single most likely spot. Before, it could sit between two likely spots and point the
+  wrong way. For Wi-Fi after a minute, its direction was off by about 103° before and about 56° now.
+- The map now works zoomed out. Numbered bubbles show how many cameras every area of the world has, and a whole
+  country loads at once (all of Brazil's ~16 000 cameras in about 2 seconds), so you no longer have to scan it a few
+  streets at a time.
+- The trade-off: the glow appears later in a search (for Bluetooth, in about half the searches after 30 s), because it
+  waits until it's reasonably sure.
+
+### Added
+- `GlowBenchmarkTest`: what the glow shows across the simulated searches: coloured area, how often the source is
+  coloured, colour in the wrong place, marker error. Results in `docs/glow-benchmark.md` and `docs/LOCATING.md`.
+- `HeatStyle` (how probability turns into glow), `Heat.sure`, `Heat.peakX/peakZ` and `LocateEstimate.marker`.
+- `data/CameraOverview.kt`: world camera counts in 0.5° squares (`CountGrid`) and the `OverviewSource` interface;
+  `QLeverEndpoint` serves both, as tab-separated values (one ~40 KB request for the world's counts; one row per camera
+  for an area, with only the tags the map draws).
+- `CameraRepository.ensureOverview`: below the detail zoom, loads every camera of the view in 1° squares when the
+  counts say there are at most 40 000 of them, skips empty squares (sea) without a request, keeps it all on the
+  device (`camera_overview.json`), and leaves QLever alone for a minute after a failure.
+- The map draws count squares as numbered bubbles that merge with the camera clusters (clusters add up "n").
+  The pill says *About N cameras · zoom in* where there are too many to load.
+- 22 tests (glow fading and marker, card text, overview loading, QLever's TSV, cluster maths, the glow benchmark) and 1 screenshot.
+
+### Changed
+- The glow fades in proportion once the most likely half of the probability covers more than 8 m², and the AR
+  card says *The colour appears once it's narrowed down* / *Walk toward the marker* while it's faint.
+- The AR marker and the no-depth glow distance use `LocateEstimate.marker` instead of the median position.
+- View cones are built only for the cameras around what's on screen, close in.
+- `HeatTest`: `anUnsureEstimateLightsAWideDimArea` became `anUnsureEstimateColoursNothingYet` (it described the
+  behaviour this release removes), and `theLocatorsMapPointsAtTheSource` now compares against the brightest square
+  instead of a fixed level (that estimate is now faded a little).
+
+### Known limits
+- Wi-Fi RTT's early mistakes are small arcs of a distance ring, which fading by size can't catch.
+- The zoomed-out overview comes only from QLever. Count bubbles don't follow the kind filters (they don't know the
+  kinds).
+
+## [0.16.0] - 2026-12-11
+
+**TL;DR**
+- Locate no longer uses the camera. It follows you with the phone's motion sensors and by counting your steps, so it
+  works with the phone in your hand, in the dark, and without the camera permission. In tests it finds things just
+  as often as before; its final guess is about half a metre less precise.
+- The AR view's "signal glow" is new: the camera picture turns black and white and only the place the signal
+  probably comes from stays in colour, green fading to yellow at the most likely spot.
+- On phones that can measure depth, anything in front of the source (a wall, a door, a person) stays grey and hides
+  it, as you'd expect. The coloured area is small when the app is sure and wide when it isn't; the card at the
+  bottom says what to do to sharpen it.
+- The colour needs a few readings first: turn slowly on the spot once, then follow the card. It can't show a
+  direction the instant you open the camera, because a phone can't sense where a radio signal comes from on its own.
+
+### Added
+- `data/MotionPose.kt`: the phone's pose from the game rotation vector (no compass) and counted steps, about 30 times a
+  second. `locate/StepCounter.kt`: step detection from the accelerometer's bounce, and dead reckoning (65 cm steps
+  in the direction the phone points, phone held 30 cm in front of you).
+- `locate/Heat.kt`: the locator's belief as a floor-plan map for the glow (the most likely 50% at least half-bright,
+  fading out at 90%, brightest at the peak), with the likely height and its spread. `LocateEstimate.heat` carries it.
+- The glow shader in `ui/ar/BackgroundRenderer.kt`: black-and-white camera picture; each pixel is placed in the room
+  with ARCore's depth (16-bit, blended in the shader) and the camera's pose and lens, then lit by the map.
+  `DepthMath.fromScreen` is the same maths in Kotlin, tested.
+- `MotionLocateBenchmarkTest` and a step-counting model in the simulator (`MotionModel`: ±12% step length, ±5° per
+  step, ~3°/min heading drift). Results in `docs/locate-motion-benchmark.md` and `docs/LOCATING.md`.
+- `tools/glow_preview/`: renders the app's glow shader on a made-up room in a headless browser
+  (`docs/glow-preview.png`), to check the look without a phone.
+- 13 unit tests (glow map, step counting, screen-to-room maths, camera-free benchmark) and 2 screenshots.
+
+### Changed
+- Locate starts without ARCore and asks for the camera only when you open the AR view. Switching between the two
+  starts the search over (they measure positions differently).
+- The AR view now uses the same locator as Locate (its estimate drives the glow and the rings) instead of its own,
+  simpler fit, so the two always agree. Its card shows Locate's next step ("Turn slowly…", "Take a few steps to the
+  side…", "Walk toward the colour · 2.4 m").
+- `ArLayer.SURFACES` is now `ArLayer.GLOW`.
+
+### Removed
+- The surface dots (0.5–0.15) and their code: `SurfaceCloud`, `SignalField`, `Glow`, `PointCloudRenderer`,
+  `SurfaceScanner`, with their 12 tests (`GlowTest`, `SurfaceCloudTest`, `SignalFieldTest`). The AR screenshot
+  golden was re-recorded for the new card.
+
+### Known limits
+- Phones without ARCore depth can't hide the colour behind walls; the card says so.
+- Step counting is rougher than the camera's tracking: very slow shuffling may be missed, and the simulator's step
+  model is itself an assumption until tested on phones (DEVICE-TESTING LC10–LC11).
+- The glow's height is a soft guess (signal strength says little about height), so it lights a band around the
+  likely height rather than one object.
+
+## [0.15.0] - 2026-12-11
+
+**TL;DR**
+- Networks now get the same treatment as Bluetooth devices: hidden networks show who made the router and say they
+  hide their name, and tapping the new info button shows everything a signal broadcasts (security, Wi-Fi standard,
+  how busy it is, how many devices are connected, its setup info, the router's maker and more).
+- Networks from the same router are grouped ("Same router as Home-5G"), so a hidden network usually tells you whose
+  it is. A router that says it's a camera in its setup info is flagged as one.
+- New tracker alerts: while recording, the app warns you when an AirTag, SmartTag, Tile or similar tag keeps turning
+  up in different places you go. Tap the alert or "Find it" to track it down with the finder, or "It's mine" to stop
+  alerts about it.
+- Tracker alerts only work while recording, because they need your location. A hidden network's real name can't be
+  recovered: it isn't broadcast.
+
+### Added
+- Wi-Fi network details (`signals/NetworkDetails.kt`), read from what the network broadcasts (Android 11+ gives the
+  raw beacon fields):
+  - Security in plain words (WPA2, WPA3, Enterprise, Enhanced Open, WEP, open), WPS push-button, channel and width,
+    Wi-Fi generation (4–7), antenna streams (HT/VHT capabilities), devices connected and channel busy (BSS Load),
+    country, distance-ping support (802.11mc) and Passpoint.
+  - WPS setup info: device name, maker, model and device type (field layout from hostap's WPS code). Device type
+    "camera" flags the network as a likely camera.
+  - Chip and software makers from vendor fields, and a hidden network's name length when the router gives it away.
+- `assets/mac_makers.tsv`: the full IEEE MAC address registry (54,467 prefixes, including the 28- and 36-bit blocks),
+  generated by the new `tools/gen_mac_makers.py` from npm oui-data 2.1.74. Every network and every Bluetooth device
+  with a public address now shows its maker, not only camera makers. Loaded in the background at start.
+- "Same router as …": networks whose addresses differ only in the last digits (or in the "locally administered" bit
+  that routers use for extra networks) are shown as one router's.
+- Info button in the finder header: a sheet with every detail the app knows about the signal (`DetailsSheet`).
+- Hidden networks whose name is broadcast as blank characters now count as hidden.
+- Tracker alerts:
+  - `signals/TrackerWatch.kt` notes where each tracker was heard while you record. A tag that stays put is only
+    heard around its spot, so hearing the same one in 3 places at least 250 m apart, over at least 10 minutes,
+    means it's moving with you. Sightings more than 4 hours apart start again.
+  - Watches what the app identifies as a tracker: AirTags and other Find My tags away from their owner, Samsung
+    SmartTag, Tile, Chipolo, Pebblebee and Find Hub tags. Your own AirTag near you isn't one: it sends a different
+    signal while you're near it.
+  - A high-priority notification ("A tracker may be following you") that opens the tracker's finder, a red card at
+    the top of the Signals list, and a note in its finder. "It's mine" is remembered on the phone.
+  - Uses the address-change following from 0.14.0, so a tag that switches address keeps its history.
+- 25 unit tests (network details, same-router matching, row text, tracker alerts) and a screenshot of the alert card.
+
+### Known limits
+- Network loads, streams and setup info need Android 11 or newer; older phones show the basics.
+- "Same router" is a strong hint, not proof: some routers number their networks differently, and some neighbours'
+  routers could look alike.
+- Tracker alerts can't see trackers that don't broadcast the usual way, and a friend's tag travelling with you
+  (in their bag) will alert too: check before worrying. The app can't tell whether a Samsung, Tile or Chipolo tag is
+  near its owner, so your own ones alert until you tap "It's mine".
+
+## [0.14.0] - 2026-12-11
+
+**TL;DR**
+- Many "Unnamed device" rows now say what the device is, from the clues it broadcasts: "AirPods Pro", "AirTag",
+  "Apple Watch", "Samsung SmartTag", "Tile tracker", "Garmin watch", or at least who made it ("Apple device").
+- When a Bluetooth device switches to a new private address, the app can usually tell it's the same one and keeps
+  following it. Your name for it, the finder and Locate stay on it instead of losing it every 15 minutes or so.
+- It only joins the two when nothing else fits. If two identical devices are nearby and both switch at once, it
+  doesn't guess. After a device has been away for a while, the app still can't recognise it.
+
+### Added
+- `signals/Advert.kt`: parses the raw Bluetooth advertisement (flags, name, transmit power, appearance, service
+  UUIDs, service data, manufacturer data).
+- `signals/DeviceIdentifier.kt` reads only what's broadcast:
+  - Apple Continuity messages: AirPods and Beats models from proximity pairing (model table from OpenPods), AirTags,
+    AirPods and other Find My devices away from their owner (status byte, as AirGuard reads it), Apple Watch
+    (magic switch), AirPlay and HomeKit devices, iBeacons, otherwise "Apple device" (formats: furiousMAC/continuity).
+  - Trackers by service UUID, as AirGuard detects them: Samsung SmartTag, Tile, Chipolo, Pebblebee, and Google's
+    Find Hub network. Also Eddystone beacons and Fast Pair accessories.
+  - The appearance field (phone, watch, earbuds, keyboard...), then the maker.
+- `assets/bt_makers.tsv`: all 3,413 Bluetooth company IDs with short maker names, generated by the new
+  `tools/gen_bt_makers.py` from PyPI bluetooth-numbers 1.1.2. The camera-maker list (`vendors.tsv`) stays as it was
+  for flagging cameras.
+- Following devices across address changes (`SignalStore`):
+  - A new Bluetooth device is joined to one that went quiet when all of these hold: it appeared within 6 s, the old
+    one stayed quiet, they sent a matching advertisement fingerprint (the parts that don't change with the address),
+    were within 10 dB of each other and stronger than −88 dBm, and no other device fits.
+  - The device keeps its first id, so names, the finder, Locate and the recorder carry on; only the shown address
+    changes.
+- The signal log stores what an unnamed device is ("AirPods Pro") as its name, so the log and map show it too.
+- 26 unit tests: advertisement parsing, identification from real packet layouts, address-change following
+  (including look-alikes, devices fading out at the edge of range, long silences and public addresses), and labels.
+
+### Known limits
+- Microsoft and Google Fast Pair devices are named only by maker or "Fast Pair accessory": their exact formats
+  couldn't be checked against the published specs from here, so the app doesn't guess models for them.
+- Identities and fingerprints are shared by every device of the same model, so a name can't be restored after the
+  device was out of range.
+
+## [0.13.1] - 2026-12-10
+
+**TL;DR**
+- After recording, the map now shows what was heard straight away. Before, it showed nothing unless you opened the
+  signal log and turned on "Show all on map". Even then it hid every signal you hadn't walked around.
+- Signals recorded from one spot show as a dashed "somewhere around here" circle. Walking around them on a long
+  route outside turns that into a pin.
+
+### Fixed
+- `layerEstimates()` (was inline in `SignalLogViewModel`) dropped signals whose outdoor fit failed (too small an
+  area walked), so recording in one place never put anything on the map. They now show as rough areas, like a
+  selected one already did (`LayerEstimatesTest`, which failed before the fix).
+- "Show all on map" in the signal log starts on.
+
+## [0.13.0] - 2026-12-10
+
+**TL;DR**
+- Cameras on the map now show in their colours (blue, purple, red, yellow…). Since the first version every camera was drawn
+  black, because the colour rule had its parts in the wrong order and the map threw it away.
+- You can name signals. Find an "Unnamed device", work out it's your watch, and call it "My watch". The name is
+  saved on the phone and shows in the list, the finder, Locate and the signal log.
+- Some Bluetooth devices change their address every few minutes for privacy, so a name can't follow them for long.
+  The rename screen warns you when that's the case.
+
+### Fixed
+- Map camera dots, glows and view cones were all black. `CameraMapController.kindColor()` spread bare expressions
+  into `match()`, which picked the all-expressions overload and left the fallback colour where a camera type
+  should be; MapLibre rejected the expression and used its default black. Now built from `stop()` pairs by a
+  tested `kindMatch()` helper (`KindMatchTest`, which failed before the fix).
+
+### Added
+- Names for signals (`signals/SignalNames.kt`, `ui/signals/RenameSheet.kt`):
+  - Rename from the pencil in the finder header, by long-pressing a row in the list, or from the pencil next to
+    the current target in Locate's signal picker.
+  - Your name replaces the broadcast one everywhere; the finder's subtitle and the rename sheet still say what the
+    device calls itself.
+  - Saving blank text, or the device's own name, removes yours. Names are tidied (one line, spaces collapsed,
+    40 characters, emoji never cut in half).
+  - Devices with a private address get a note that the name may not stay with them.
+- Database version 3 with a `signal_names` table (automatic upgrade; your log and cameras are kept). Names are kept
+  when you clear the signal log. The signal log's list and the map's signal pins use your names too.
+- 13 unit tests (name tidying, applying names, labels, the rename sheet's detail line, the map colour rule).
+
+## [0.12.0] - 2026-12-10
+
+**TL;DR**
+- The AR tab now opens in **Locate**: a big arrow that points to the signal, a wedge showing how sure it is, a distance, and one instruction at a time (turn slowly, step aside, walk this way, it's here). The old AR view is one tap away.
+- It works it out from how the signal fades as you move, how your own body blocks it when it's behind you, and, for Wi-Fi routers that support it, direct distance pings.
+- Measured in 200 simulated searches per radio, against the old method after 90 s:
+  - Bluetooth: you end up within 1.5 m of the source 75% of the time (was 56%).
+  - Wi-Fi routers that answer distance pings: 82% (was 46%).
+  - Ordinary Wi-Fi improved less (38%, was 33%), because Android only updates it every 3 s.
+- For Bluetooth and ping-capable Wi-Fi it reaches the theoretical limit for the readings a phone can get; [docs/LOCATING.md](docs/LOCATING.md) explains why that's the floor.
+
+### Added
+- `locate/Locator.kt`: a Bayesian locator.
+  - Uses log-distance path loss with the transmit strength, exponent and body loss integrated out.
+  - Adds a body-shadow term from which way the phone faced, and shadowing correlated over 2 m.
+  - Adds heavy-tailed round-trip-time ranges and a mild "near where you've been" prior.
+  - Searches a two-level grid over three source heights.
+  - Gives the direction with a 68% arc, the distance with a 68% range, and the chance it's within a metre.
+  - Repeats of the connected Wi-Fi's strength within 3 s are dropped, since Android hasn't refreshed it yet.
+- `locate/Guide.kt`: the next step.
+  - Turns on the spot pace themselves to the readings, and a ring shows which directions are done.
+  - Steps aside when the direction is vague and walks along the arrow when it's clear.
+  - Says "found" when it's most likely within a metre.
+  - Zig-zags instead of turning when readings arrive less than once a second.
+- `data/RttRanger.kt`: Wi-Fi round-trip-time ranging (802.11mc, and 802.11az on Android 15+) a few times a second for
+  access points that support it; each answer also carries a fresh signal strength. New permission:
+  `NEARBY_WIFI_DEVICES` (Android 13+), asked for on the Locate tab.
+- Locate screen (`ui/locate/`): dimmed camera picture, arrow and confidence wedge (they stay fixed on the room as you
+  turn), turn ring, distance with its range, live dBm, a green *Distance ping* pill when ranging works, and an amber
+  *Updates slowly* pill for ordinary Wi-Fi. A *Locate / AR view* switch at the bottom.
+- Simulator and benchmark (`app/src/test/java/app/signalvision/locate/`):
+  - A flat with walls, correlated shadowing, multipath fading, body shadow, antenna pattern, AR drift and realistic
+    update rates.
+  - Compares the old and new methods, plus both mixes, with the Cramér–Rao bound for each search.
+  - A 10-trial version runs with the tests; `LOCATE_TRIALS=200` gives the full report
+    ([docs/locate-benchmark.md](docs/locate-benchmark.md)).
+- Tests for the locator and the guide, and screenshot tests for the four Locate steps (existing tests and screenshots
+  unchanged).
+
+### Changed
+- The second tab is called Locate (same icon) and opens in Locate mode. The AR view (glow, rings, layers) is unchanged
+  under *AR view*.
+- Version 0.12.0 (versionCode 14).
+
+### Known issues
+- Not tested on a phone yet: the numbers come from simulation. See the Locate checklist in docs/DEVICE-TESTING.md.
+- Ordinary Wi-Fi (no distance pings): the position estimate is about as good as before, not better. Its wedge, and
+  the one for distance pings, is drawn narrower than it should be (holds the truth 44–51% of the time instead of 68%).
+
+## [0.11.0] - 2026-12-10
+
+**TL;DR**
+- New all-black ("blackout") look: true black screens, white as the only accent, and colour only where it means something (red = camera-like, amber = warning, green = good).
+- Far less text everywhere: long explanations became one short line or were removed, and labels are short and in normal case instead of shouty capitals.
+- Cleaner screens: big titles, simple tabs, quiet lists, an icons-only tab bar, and floating see-through controls on the map, AR view and scanner.
+- Nothing about how the app works changed. Screenshot tests now catch accidental changes to the look.
+
+### Changed
+- Theme: new `Blackout` palette replaces the neon one (`Neon`, `HudTitle` and the monospace capitals are gone).
+  Material colours are white-on-black, so default buttons, switches and fields match. Shared pieces in
+  `ui/common/Components.kt`: screen header, text tabs, round glass buttons, white pill button, one-line notice,
+  switch row, bottom sheet.
+- Signals: big "Signals" title with "N nearby · N camera-like"; text tabs (All, Wi-Fi, Bluetooth, Cameras); flat rows
+  with one detail line; camera-like signals show a red/amber camera icon. Banners are one short line. Finder: thin
+  ring gauge with a big number, one-word trend (Warmer, Colder, Steady), round vibration/sound toggles, tips removed.
+- Map: the status is a small pill at the top (tap it for the nearest cameras, or to retry). Fewer floating buttons:
+  layers, log, add camera, record, my location. Refresh moved to Layers › Reload area. Camera and signal cards are
+  shorter; operator, zone, mount, maker and tags are under "More". The map's About button was removed (it's on Signals).
+- Map colours: camera kinds use calmer colours and shorter names (Fixed, Dome, Panning, Plate reader, Speed camera,
+  Guard post); clusters and the location puck are white; logged signals are pink.
+- AR view: signal picker pill with layers and start-over buttons; status and cell chips; the legend is one short hint
+  with a thin strength bar. Labels in the camera view are plain text with a shadow. Layer sheet is just switches.
+  Surface dot colours follow the new palette.
+- IR / Lens: status pill at the top; mode and sensitivity as text tabs in one glass panel with a one-line tip.
+- Extras: big title, text tabs, cards with a title and one line each instead of paragraphs.
+- About: three short sections (listens only, stays on your phone, data and attribution).
+- Launcher icon and window background are white on black.
+- Version 0.11.0 (versionCode 13).
+
+### Added
+- Screenshot tests (Paparazzi) for Signals, the finder, the map with a camera and a signal card, AR, IR / Lens and
+  Extras, with sample data. CI compares them on every push (`verifyPaparazziDebug`) and uploads the differences if
+  they fail.
+
+### Known issues
+- Not tested on a phone yet. The map's own tiles, bottom sheets and dialogs can't be rendered in the screenshot tests.
+- Running the Paparazzi tests and `assembleRelease` in one Gradle command fails to store the configuration cache
+  (`produceReleaseComposeMapping`); run them as separate commands, as CI does.
+
 ## [0.10.0] - 2026-12-09
 
 **TL;DR**

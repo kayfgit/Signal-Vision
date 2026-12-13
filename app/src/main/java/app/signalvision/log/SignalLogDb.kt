@@ -69,7 +69,11 @@ data class UserCameraRow(
     val updated: Long
 )
 
-/** A logged signal with totals, for the list. */
+/** A name you gave a signal, by the same id the live list uses. Kept when the log is cleared. */
+@Entity(tableName = "signal_names")
+data class SignalNameRow(@PrimaryKey val id: String, val name: String, val updated: Long)
+
+/** A logged signal with totals, for the list. [name] is the one you gave it, if any. */
 data class SourceSummary(
     val id: String,
     val kind: String,
@@ -103,9 +107,10 @@ interface SignalLogDao {
 
     @Query(
         """
-        SELECT s.id, s.kind, s.address, s.name, s.vendor, s.suspicion, s.last_seen,
+        SELECT s.id, s.kind, s.address, COALESCE(n.name, s.name) AS name, s.vendor, s.suspicion, s.last_seen,
                COUNT(m.rowId) AS samples, MAX(m.rssi) AS max_rssi
         FROM sources s JOIN samples m ON m.source_id = s.id
+        LEFT JOIN signal_names n ON n.id = s.id
         GROUP BY s.id
         ORDER BY s.suspicion DESC, samples DESC
         """
@@ -137,17 +142,29 @@ interface SignalLogDao {
 
     @Query("DELETE FROM user_cameras WHERE rowId = :rowId")
     suspend fun deleteUserCamera(rowId: Long)
+
+    // ---- names you gave signals ----
+
+    @Query("SELECT * FROM signal_names")
+    fun names(): Flow<List<SignalNameRow>>
+
+    @Upsert
+    suspend fun saveName(row: SignalNameRow)
+
+    @Query("DELETE FROM signal_names WHERE id = :id")
+    suspend fun deleteName(id: String)
 }
 
 /**
- * Everything the app saves about the world: the signal log and the cameras you added. Kept on this phone
+ * Everything the app saves about the world: the signal log, the cameras you added and the names you gave
+ * signals. Kept on this phone
  * only (backups are off for the whole app).
  */
 @Database(
-    entities = [LoggedSource::class, LoggedSample::class, UserCameraRow::class],
-    version = 2,
+    entities = [LoggedSource::class, LoggedSample::class, UserCameraRow::class, SignalNameRow::class],
+    version = 3,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2)]
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)]
 )
 abstract class SignalLogDb : RoomDatabase() {
     abstract fun dao(): SignalLogDao

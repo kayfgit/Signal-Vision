@@ -1,5 +1,6 @@
 package app.signalvision.log
 
+import app.signalvision.signals.Identity
 import app.signalvision.signals.Observation
 import app.signalvision.signals.SignalSource
 
@@ -38,7 +39,8 @@ class SampleRecorder(private val gate: SampleGate = SampleGate(), private val ma
             id = source.id,
             kind = source.kind.name,
             address = source.address,
-            name = source.name,
+            // What it says it is ("AirPods Pro") when it has no name of its own.
+            name = source.name ?: source.identity?.takeIf { it.specificity > Identity.MAKER }?.label,
             vendor = source.vendor?.name,
             suspicion = source.assessment.level.ordinal,
             firstSeenMs = pendingSources[source.id]?.firstSeenMs ?: heardAt,

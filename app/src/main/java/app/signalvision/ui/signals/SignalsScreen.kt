@@ -11,13 +11,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,23 +34,26 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Vibration
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.outlined.CenterFocusWeak
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,18 +65,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,17 +87,27 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.signalvision.data.BleScanner
 import app.signalvision.data.WifiScanner
+import app.signalvision.log.GuardStatus
 import app.signalvision.log.Recording
+import app.signalvision.log.TrackerGuard
 import app.signalvision.signals.Finder
+import app.signalvision.signals.Identity
 import app.signalvision.signals.SignalKind
 import app.signalvision.signals.SignalSource
 import app.signalvision.signals.Suspicion
 import app.signalvision.signals.Trend
+import app.signalvision.signals.label
+import app.signalvision.signals.makerName
+import app.signalvision.ui.common.FeatureTile
+import app.signalvision.ui.common.Notice
+import app.signalvision.ui.common.RoundButton
+import app.signalvision.ui.common.ScreenHeader
+import app.signalvision.ui.common.Segmented
 import app.signalvision.ui.log.RecordIconButton
 import app.signalvision.ui.log.rememberRecordToggle
 import app.signalvision.ui.startActivitySafely
-import app.signalvision.ui.theme.HudTitle
-import app.signalvision.ui.theme.Neon
+import app.signalvision.ui.theme.Blackout
+import app.signalvision.ui.theme.Numeric
 import kotlinx.coroutines.delay
 
 /** What Android needs before it lists nearby Wi-Fi networks and Bluetooth devices. */
@@ -104,7 +119,7 @@ internal val scanPermissions: Array<String> =
     }
 
 @Composable
-fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit) {
+fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit, onRoomCheck: () -> Unit = {}) {
     val context = LocalContext.current
     val selectedId by vm.selectedId.collectAsStateWithLifecycle()
     BackHandler(enabled = selectedId != null) { vm.select(null) }
@@ -128,281 +143,310 @@ fun SignalsScreen(vm: SignalsViewModel, onAbout: () -> Unit) {
     val bleState by vm.bleState.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val finder by vm.finder.collectAsStateWithLifecycle()
+    val trackerAlerts by vm.trackerAlerts.collectAsStateWithLifecycle()
+    var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var detailsOpen by rememberSaveable { mutableStateOf(false) }
+    var guardOpen by rememberSaveable { mutableStateOf(false) }
+    val guard by TrackerGuard.status.collectAsStateWithLifecycle()
+    // Re-checked on every return to the screen (e.g. from settings).
+    var guardProblem by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(guard, guardOpen) {
+        TrackerGuard.load(context)
+        guardProblem = guard.enabled && (TrackerGuard.problem(context) != null || guard.overdue(System.currentTimeMillis()))
+        onPauseOrDispose { }
+    }
+    val renaming = renamingId?.let { id -> sources.find { it.id == id } ?: finder?.source?.takeIf { it.id == id } }
 
     fun open(action: String) = context.startActivitySafely(Intent(action))
     val openAppSettings = {
         context.startActivitySafely(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
     }
 
-    Box(Modifier.fillMaxSize().background(Neon.Ink)) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Header(sources, finderOpen = selectedId != null, onCloseFinder = { vm.select(null) }, onAbout = onAbout)
-
-            val banners = banners(wifiState, bleState)
-            banners.forEach { b ->
-                Banner(b.text, b.action) {
-                    when (b.fix) {
-                        Fix.PERMISSION -> if (askedOnce && !allGranted()) openAppSettings() else launcher.launch(scanPermissions)
-                        Fix.LOCATION -> open(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-                        Fix.BLUETOOTH -> open(Settings.ACTION_BLUETOOTH_SETTINGS)
-                        Fix.WIFI -> open(Settings.ACTION_WIFI_SETTINGS)
-                        Fix.RETRY -> vm.restart()
-                        Fix.NONE -> Unit
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Blackout.Black)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 20.dp)
+    ) {
+        val f = finder
+        val finderOpen = selectedId != null && f != null
+        if (finderOpen) {
+            ScreenHeader(
+                title = f.source.label,
+                subtitle = kindName(f.source),
+                leading = {
+                    IconButton(onClick = { vm.select(null) }, modifier = Modifier.padding(end = 4.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to the list")
                     }
                 }
-            }
-
-            val f = finder
-            if (selectedId != null && f != null) {
-                FinderPanel(f)
-            } else {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SignalsViewModel.Filter.entries.forEach { f -> Chip(f.label, filter == f) { vm.setFilter(f) } }
+            ) {
+                IconButton(onClick = { detailsOpen = true }) {
+                    Icon(Icons.Outlined.Info, "Everything about this signal", tint = Blackout.TextDim)
                 }
-                val visible = vm.visible(sources, filter)
-                if (visible.isEmpty()) {
-                    EmptyState(scanning = wifiState == WifiScanner.State.SCANNING || bleState == BleScanner.State.SCANNING, filter)
-                } else {
-                    LazyColumn(
-                        Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(bottom = 16.dp)
-                    ) {
-                        items(visible, key = { it.id }) { s -> SourceRow(s) { vm.select(s.id) } }
+                IconButton(onClick = { renamingId = f.source.id }) {
+                    Icon(Icons.Outlined.Edit, "Name this signal", tint = Blackout.TextDim)
+                }
+            }
+        } else {
+            ListHeader(sources, onAbout, onRoomCheck, guard, guardProblem, onGuard = { guardOpen = true })
+        }
+
+        banners(wifiState, bleState).forEach { b ->
+            Notice(
+                b.text,
+                Modifier.padding(top = 8.dp),
+                color = if (b.fix == Fix.NONE) Blackout.TextDim else Blackout.Amber,
+                action = b.action
+            ) {
+                when (b.fix) {
+                    Fix.PERMISSION -> if (askedOnce && !allGranted()) openAppSettings() else launcher.launch(scanPermissions)
+                    Fix.LOCATION -> open(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                    Fix.BLUETOOTH -> open(Settings.ACTION_BLUETOOTH_SETTINGS)
+                    Fix.WIFI -> open(Settings.ACTION_WIFI_SETTINGS)
+                    Fix.RETRY -> vm.restart()
+                    Fix.NONE -> Unit
+                }
+            }
+        }
+
+        if (finderOpen) {
+            trackerAlerts.find { it.id == f.source.id }?.let { a ->
+                Notice("Has been near you ${a.summary}", Modifier.padding(top = 8.dp), color = Blackout.Red)
+            }
+            FinderPanel(f)
+        } else {
+            trackerAlerts.forEach { a ->
+                TrackerBanner(a, Modifier.padding(top = 12.dp), onFind = { vm.select(a.id) }, onMine = { vm.ignoreTracker(a.id) })
+            }
+            Segmented(
+                SignalsViewModel.Filter.entries,
+                filter,
+                { it.label },
+                vm::setFilter,
+                Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp)
+            )
+            val visible = vm.visible(sources, filter)
+            if (visible.isEmpty()) {
+                EmptyState(scanning = wifiState == WifiScanner.State.SCANNING || bleState == BleScanner.State.SCANNING, filter)
+            } else {
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
+                    items(visible, key = { it.id }) { s ->
+                        SourceRow(s, onLongClick = { renamingId = s.id }) { vm.select(s.id) }
                     }
                 }
             }
         }
     }
+
+    if (guardOpen) TrackerGuardSheet(onDismiss = { guardOpen = false })
+    renaming?.let { s -> RenameSheet(s, onSave = { vm.rename(s.id, it) }, onDismiss = { renamingId = null }) }
+    finder?.source?.takeIf { detailsOpen && selectedId != null }?.let { s -> DetailsSheet(s, onDismiss = { detailsOpen = false }) }
 }
 
 @Composable
-private fun Header(sources: List<SignalSource>, finderOpen: Boolean, onCloseFinder: () -> Unit, onAbout: () -> Unit) {
-    val wifi = sources.count { it.kind == SignalKind.WIFI }
-    val ble = sources.size - wifi
+internal fun ListHeader(
+    sources: List<SignalSource>,
+    onAbout: () -> Unit,
+    onRoomCheck: () -> Unit = {},
+    guard: GuardStatus = GuardStatus(),
+    guardProblem: Boolean = false,
+    onGuard: () -> Unit = {}
+) {
     val flagged = sources.count { it.assessment.level != Suspicion.NONE }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(Neon.Panel, RoundedCornerShape(12.dp))
-            .border(1.dp, Neon.Line, RoundedCornerShape(12.dp))
-            .padding(start = if (finderOpen) 0.dp else 12.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+    ScreenHeader(
+        title = "Signals",
+        subtitle = if (sources.isEmpty()) "Listening" else "${sources.size} nearby",
+        subtitleAlert = if (flagged > 0) "$flagged camera-like" else null
     ) {
-        if (finderOpen) {
-            IconButton(onClick = onCloseFinder) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to the list", tint = Neon.Cyan)
-            }
-        }
-        Column(Modifier.weight(1f)) {
-            Text(if (finderOpen) "SIGNAL FINDER" else "SIGNAL VISION", style = HudTitle, color = Neon.Cyan)
-            Text(
-                "$wifi WI-FI · $ble BLUETOOTH" + if (flagged > 0) " · $flagged CAMERA-LIKE" else "",
-                style = MaterialTheme.typography.labelSmall,
-                color = Neon.TextDim
-            )
-        }
         val recording by Recording.state.collectAsStateWithLifecycle()
         RecordIconButton(recording, rememberRecordToggle())
-        IconButton(onClick = onAbout) { Icon(Icons.Outlined.Info, "About", tint = Neon.TextDim) }
+        IconButton(onClick = onAbout) { Icon(Icons.Outlined.Info, "About", tint = Blackout.TextDim) }
+    }
+    // The two "am I being watched or followed?" tools, up front.
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FeatureTile(Icons.Outlined.CenterFocusWeak, "Room check", "2-minute check", onRoomCheck, Modifier.weight(1f))
+        FeatureTile(
+            Icons.Outlined.Shield,
+            "Tracker Guard",
+            when {
+                !guard.enabled -> "Off"
+                guardProblem -> "Needs attention"
+                else -> "On"
+            },
+            onGuard,
+            Modifier.weight(1f),
+            statusColor = when {
+                !guard.enabled -> Blackout.TextFaint
+                guardProblem -> Blackout.Amber
+                else -> Blackout.Green
+            }
+        )
     }
 }
 
-private enum class Fix { PERMISSION, LOCATION, BLUETOOTH, WIFI, RETRY, NONE }
+internal enum class Fix { PERMISSION, LOCATION, BLUETOOTH, WIFI, RETRY, NONE }
 
-private data class BannerInfo(val text: String, val action: String?, val fix: Fix)
+internal data class BannerInfo(val text: String, val action: String?, val fix: Fix)
 
-private fun banners(wifi: WifiScanner.State, ble: BleScanner.State): List<BannerInfo> {
+internal fun banners(wifi: WifiScanner.State, ble: BleScanner.State): List<BannerInfo> {
     val out = ArrayList<BannerInfo>()
     if (wifi == WifiScanner.State.NO_PERMISSION || ble == BleScanner.State.NO_PERMISSION) {
-        out += BannerInfo(
-            "Android only lists nearby Wi-Fi networks and Bluetooth devices to apps with location and nearby-devices access. " +
-                "Nothing is sent anywhere.",
-            "ALLOW",
-            Fix.PERMISSION
-        )
+        out += BannerInfo("Needs location and nearby-devices access", "Allow", Fix.PERMISSION)
         return out
     }
     if (wifi == WifiScanner.State.LOCATION_OFF || ble == BleScanner.State.LOCATION_OFF) {
-        out += BannerInfo("Location is off. Android needs it on to scan for Wi-Fi networks.", "TURN ON", Fix.LOCATION)
+        out += BannerInfo("Location is off", "Turn on", Fix.LOCATION)
     }
-    if (wifi == WifiScanner.State.WIFI_OFF) out += BannerInfo("Wi-Fi is off, so Wi-Fi networks can't be listed.", "TURN ON", Fix.WIFI)
-    if (ble == BleScanner.State.BLUETOOTH_OFF) {
-        out += BannerInfo("Bluetooth is off, so Bluetooth devices can't be listed.", "TURN ON", Fix.BLUETOOTH)
-    }
-    if (ble == BleScanner.State.FAILED) out += BannerInfo("The Bluetooth scan stopped unexpectedly.", "RETRY", Fix.RETRY)
-    if (wifi == WifiScanner.State.THROTTLED) {
-        out += BannerInfo(
-            "Android allows about 4 Wi-Fi scans every 2 minutes, so Wi-Fi updates slowly. " +
-                "Developer options › \"Wi-Fi scan throttling\" off makes it faster.",
-            null,
-            Fix.NONE
-        )
-    }
+    if (wifi == WifiScanner.State.WIFI_OFF) out += BannerInfo("Wi-Fi is off", "Turn on", Fix.WIFI)
+    if (ble == BleScanner.State.BLUETOOTH_OFF) out += BannerInfo("Bluetooth is off", "Turn on", Fix.BLUETOOTH)
+    if (ble == BleScanner.State.FAILED) out += BannerInfo("Bluetooth scan stopped", "Retry", Fix.RETRY)
+    if (wifi == WifiScanner.State.THROTTLED) out += BannerInfo("Wi-Fi updates slowly (Android limit)", null, Fix.NONE)
     return out
 }
 
 @Composable
-private fun Banner(text: String, action: String?, onAction: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(Neon.PanelSolid, RoundedCornerShape(10.dp))
-            .border(1.dp, Neon.Yellow.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+internal fun EmptyState(scanning: Boolean, filter: SignalsViewModel.Filter) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 96.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(text, style = MaterialTheme.typography.bodySmall, color = Neon.Yellow, modifier = Modifier.weight(1f))
-        if (action != null) TextButton(onClick = onAction) { Text(action, color = Neon.Cyan) }
-    }
-}
-
-@Composable
-private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = Neon.Cyan,
-            selectedLabelColor = Neon.Ink,
-            labelColor = Neon.Cyan
+        Icon(
+            if (filter == SignalsViewModel.Filter.FLAGGED) Icons.Outlined.Videocam else Icons.Outlined.Sensors,
+            null,
+            tint = Blackout.TextFaint,
+            modifier = Modifier.size(40.dp)
         )
-    )
-}
-
-@Composable
-private fun EmptyState(scanning: Boolean, filter: SignalsViewModel.Filter) {
-    Column(Modifier.fillMaxWidth().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             when {
-                !scanning -> "Not scanning."
-                filter == SignalsViewModel.Filter.FLAGGED -> "Nothing that looks like a camera so far."
-                else -> "Listening for signals…"
+                !scanning -> "Not scanning"
+                filter == SignalsViewModel.Filter.FLAGGED -> "No camera-like signals"
+                else -> "Listening…"
             },
-            style = MaterialTheme.typography.titleSmall
+            style = MaterialTheme.typography.bodyMedium,
+            color = Blackout.TextDim
         )
-        Text(
-            if (filter == SignalsViewModel.Filter.FLAGGED) {
-                "Phones only see cameras that broadcast their own Wi-Fi network or Bluetooth signal (many do during setup, " +
-                    "and cheap ones all the time). A camera connected to someone's router is invisible here, so an empty " +
-                    "list doesn't mean there are no cameras."
-            } else {
-                "Wi-Fi networks and Bluetooth devices around you appear here, strongest first. Tap one to track it down " +
-                    "with the finder, or open the AR tab to see its strength in the room."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = Neon.TextDim
-        )
+        if (filter == SignalsViewModel.Filter.FLAGGED) {
+            Text(
+                "Cameras on someone's router stay invisible",
+                style = MaterialTheme.typography.bodySmall,
+                color = Blackout.TextFaint
+            )
+        }
     }
 }
 
 private fun suspicionColor(level: Suspicion) = when (level) {
-    Suspicion.LIKELY -> Neon.Magenta
-    Suspicion.POSSIBLE -> Neon.Yellow
-    Suspicion.NONE -> Neon.Cyan
+    Suspicion.LIKELY -> Blackout.Red
+    Suspicion.POSSIBLE -> Blackout.Amber
+    Suspicion.NONE -> Blackout.Text
 }
 
-private fun displayName(s: SignalSource) = s.name ?: if (s.kind == SignalKind.WIFI) "Hidden network" else "Unnamed device"
-
-private fun band(mhz: Int?) = when (mhz) {
-    null -> null
-    in 2400..2500 -> "2.4 GHz"
-    in 4900..5900 -> "5 GHz"
-    in 5925..7125 -> "6 GHz"
-    else -> "$mhz MHz"
+/**
+ * The one detail under a row's name. Bluetooth: who made it, unless the name already says so ("AirPods Pro" needs
+ * "Apple", "Apple device" doesn't). Wi-Fi: the router it shares, its model or maker, and the band.
+ */
+internal fun rowDetail(s: SignalSource): String? {
+    val maker = s.makerName?.takeUnless { s.label.contains(it, ignoreCase = true) }
+    if (s.kind == SignalKind.BLE) return maker
+    val what = s.sameRouterAs?.let { "Same router as $it" } ?: s.network?.wpsDevice?.model?.takeUnless { it == s.label } ?: maker
+    return listOfNotNull(what, band(s.frequencyMhz)).joinToString(" · ").ifEmpty { null }
 }
 
+private fun kindName(s: SignalSource) = listOfNotNull(
+    if (s.kind ==
+        SignalKind.WIFI
+    ) {
+        "Wi-Fi"
+    } else {
+        "Bluetooth"
+    },
+    s.makerName,
+    // Named (by you or itself): still say what kind of device it is.
+    s.identity?.takeIf { it.specificity > Identity.MAKER && (s.customName != null || s.name != null) }?.label,
+    // Renamed: still say what it calls itself.
+    s.name?.takeIf { s.customName != null }
+).joinToString(" · ")
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SourceRow(s: SignalSource, onClick: () -> Unit) {
+internal fun SourceRow(s: SignalSource, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    val flagged = s.assessment.level != Suspicion.NONE
     val color = suspicionColor(s.assessment.level)
     Row(
         Modifier
             .fillMaxWidth()
-            .background(Neon.Panel, RoundedCornerShape(10.dp))
-            .border(1.dp, if (s.assessment.level == Suspicion.NONE) Neon.Line else color.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .clip(RoundedCornerShape(16.dp))
+            .then(
+                if (onLongClick == null) {
+                    Modifier.clickable(onClick = onClick)
+                } else {
+                    Modifier.combinedClickable(onLongClickLabel = "Name this signal", onLongClick = onLongClick, onClick = onClick)
+                }
+            )
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            if (s.kind == SignalKind.WIFI) Icons.Filled.Wifi else Icons.Filled.Bluetooth,
-            if (s.kind == SignalKind.WIFI) "Wi-Fi network" else "Bluetooth device",
-            tint = color,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    displayName(s),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (s.connected) Badge("CONNECTED", Neon.Green)
-                if (s.assessment.level != Suspicion.NONE) Badge("CAMERA?", color)
-            }
-            val details = listOfNotNull(
-                s.vendor?.name,
-                if (s.privateAddress) "private address" else s.address,
-                band(s.frequencyMhz)
-            ).joinToString(" · ")
-            Text(details, style = MaterialTheme.typography.labelSmall, color = Neon.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (s.assessment.reasons.isNotEmpty()) {
-                Text(s.assessment.reasons.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = color)
-            }
+        Box(
+            Modifier.size(40.dp).background(if (flagged) color.copy(alpha = 0.14f) else Blackout.Surface, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                when {
+                    flagged -> Icons.Outlined.Videocam
+                    s.kind == SignalKind.WIFI -> Icons.Filled.Wifi
+                    else -> Icons.Filled.Bluetooth
+                },
+                if (s.kind == SignalKind.WIFI) "Wi-Fi network" else "Bluetooth device",
+                tint = if (flagged) color else Blackout.TextDim,
+                modifier = Modifier.size(20.dp)
+            )
         }
-        Spacer(Modifier.width(8.dp))
-        SignalBars(Finder.strength(s.smoothedRssi), color)
-        Spacer(Modifier.width(6.dp))
-        Text("${s.smoothedRssi.toInt()}", style = MaterialTheme.typography.labelSmall, color = Neon.TextDim)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(s.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val (sub, subColor) = when {
+                s.connected -> "Connected" to Blackout.Green
+
+                flagged -> "Camera-like" to color
+
+                else -> (rowDetail(s) ?: band(s.frequencyMhz) ?: if (s.privateAddress) "Private address" else s.address) to
+                    Blackout.TextDim
+            }
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = subColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(12.dp))
+        SignalBars(Finder.strength(s.smoothedRssi), Blackout.Text)
     }
 }
 
 @Composable
-private fun Badge(text: String, color: Color) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-        color = color,
-        modifier = Modifier.border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
-    )
-}
-
-@Composable
 private fun SignalBars(strength: Float, color: Color) {
-    Canvas(Modifier.size(width = 22.dp, height = 16.dp)) {
+    Canvas(Modifier.size(width = 18.dp, height = 14.dp)) {
         val bars = 4
         val gap = 2.dp.toPx()
         val w = (size.width - gap * (bars - 1)) / bars
         for (i in 0 until bars) {
             val h = size.height * (i + 1) / bars
             val lit = strength >= (i + 0.5f) / bars
-            drawRect(
-                if (lit) color else Neon.Line,
+            drawRoundRect(
+                if (lit) color else Blackout.Line,
                 topLeft = Offset(i * (w + gap), size.height - h),
-                size = Size(w, h)
+                size = Size(w, h),
+                cornerRadius = CornerRadius(1.dp.toPx())
             )
         }
     }
 }
 
 @Composable
-private fun FinderPanel(f: SignalsViewModel.FinderState) {
-    val context = LocalContext.current
+internal fun ColumnScope.FinderPanel(f: SignalsViewModel.FinderState) {
     val haptics = LocalHapticFeedback.current
     var sound by rememberSaveable { mutableStateOf(false) }
     var vibrate by rememberSaveable { mutableStateOf(true) }
     val tone = remember { runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 60) }.getOrNull() }
-    DisposableEffect(Unit) { onDispose { tone?.release() } }
+    DisposableEffect(Unit) { onDispose { runCatching { tone?.release() } } }
 
     // Geiger-counter ticks: faster as the signal gets stronger.
     val latest by rememberUpdatedState(f)
@@ -419,98 +463,94 @@ private fun FinderPanel(f: SignalsViewModel.FinderState) {
         }
     }
 
-    val color = if (f.lost) Neon.TextDim else lerp(Neon.Cyan, Neon.Magenta, f.strength)
+    val ring = if (f.lost) Blackout.TextFaint else Blackout.Text
     Column(
-        Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .background(Neon.Panel, RoundedCornerShape(16.dp))
-            .border(1.dp, Neon.Line, RoundedCornerShape(16.dp))
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(displayName(f.source), style = HudTitle, color = Neon.Cyan, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(
-            listOfNotNull(
-                if (f.source.kind == SignalKind.WIFI) "Wi-Fi" else "Bluetooth",
-                f.source.vendor?.name,
-                if (f.source.privateAddress) "private address" else f.source.address
-            ).joinToString(" · "),
-            style = MaterialTheme.typography.labelSmall,
-            color = Neon.TextDim
-        )
-        if (f.source.assessment.reasons.isNotEmpty()) {
+        if (f.source.assessment.level != Suspicion.NONE) {
             Text(
-                f.source.assessment.reasons.joinToString(" · "),
-                style = MaterialTheme.typography.labelSmall,
-                color = suspicionColor(f.source.assessment.level)
+                f.source.assessment.reasons.firstOrNull() ?: "Camera-like",
+                style = MaterialTheme.typography.bodySmall,
+                color = suspicionColor(f.source.assessment.level),
+                textAlign = TextAlign.Center
             )
         }
-
-        Box(Modifier.size(220.dp), contentAlignment = Alignment.Center) {
+        Spacer(Modifier.height(24.dp))
+        Box(Modifier.size(260.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
-                val stroke = 14.dp.toPx()
+                val stroke = 6.dp.toPx()
                 val inset = stroke / 2
                 val arcSize = Size(size.width - stroke, size.height - stroke)
-                drawArc(Neon.Line, 120f, 300f, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-                drawArc(color, 120f, 300f * f.strength, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+                drawArc(
+                    Blackout.SurfaceHigh,
+                    135f,
+                    270f,
+                    false,
+                    Offset(inset, inset),
+                    arcSize,
+                    style = Stroke(stroke, cap = StrokeCap.Round)
+                )
+                drawArc(ring, 135f, 270f * f.strength, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        "${(f.strength * 100).toInt()}",
+                        style = Numeric,
+                        fontWeight = FontWeight.Light,
+                        fontSize = 72.sp,
+                        color = ring
+                    )
+                    Text("%", fontSize = 22.sp, color = Blackout.TextDim, modifier = Modifier.padding(bottom = 16.dp, start = 2.dp))
+                }
                 Text(
-                    "${(f.strength * 100).toInt()}%",
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 44.sp,
-                    color = color
+                    "${f.source.smoothedRssi.toInt()} dBm · ~${formatDistance(f.distanceMeters)}",
+                    style = MaterialTheme.typography.bodySmall.merge(Numeric),
+                    color = Blackout.TextDim
                 )
-                Text("${f.source.smoothedRssi.toInt()} dBm", style = MaterialTheme.typography.labelMedium, color = Neon.TextDim)
-                Text("≈ ${formatDistance(f.distanceMeters)} (rough)", style = MaterialTheme.typography.labelSmall, color = Neon.TextDim)
             }
         }
 
         val (trendText, trendColor) = when {
-            f.lost -> "SIGNAL LOST · ${f.msSinceSeen / 1000} s AGO" to Neon.TextDim
-            f.trend == Trend.WARMER -> "▲ WARMER · KEEP GOING" to Neon.Magenta
-            f.trend == Trend.COLDER -> "▼ COLDER · TURN AROUND" to Neon.Cyan
-            f.trend == Trend.STEADY -> "● STEADY · TRY ANOTHER DIRECTION" to Neon.Yellow
-            else -> "WALK SLOWLY TO START" to Neon.TextDim
+            f.lost -> "Lost · ${f.msSinceSeen / 1000} s ago" to Blackout.TextDim
+            f.trend == Trend.WARMER -> "Warmer" to Blackout.Green
+            f.trend == Trend.COLDER -> "Colder" to Blackout.Blue
+            f.trend == Trend.STEADY -> "Steady" to Blackout.TextDim
+            else -> "Walk slowly" to Blackout.TextDim
         }
-        Text(trendText, style = HudTitle.copy(fontSize = 13.sp), color = trendColor)
+        Text(trendText, style = MaterialTheme.typography.titleLarge, color = trendColor)
+        Spacer(Modifier.height(28.dp))
 
-        Sparkline(f, Modifier.fillMaxWidth().height(56.dp))
+        Sparkline(f, Modifier.fillMaxWidth().height(48.dp))
+        Spacer(Modifier.height(20.dp))
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { vibrate = !vibrate }) {
-                Icon(
-                    Icons.Filled.Vibration,
-                    if (vibrate) "Vibration on" else "Vibration off",
-                    tint = if (vibrate) Neon.Cyan else Neon.TextDim
-                )
-            }
-            IconButton(onClick = { sound = !sound }) {
-                Icon(if (sound) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff, if (sound) "Sound on" else "Sound off", tint = Neon.Cyan)
-            }
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            RoundButton(
+                Icons.Filled.Vibration,
+                if (vibrate) "Vibration on" else "Vibration off",
+                { vibrate = !vibrate },
+                active = vibrate
+            )
+            RoundButton(
+                if (sound) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                if (sound) "Sound on" else "Sound off",
+                { sound = !sound },
+                active = sound
+            )
         }
-        Text(
-            if (f.source.kind == SignalKind.WIFI) {
-                "Wi-Fi updates every few seconds at best (Android limits scans). Walk slowly and pause for a reading. " +
-                    "Your body blocks the signal: turn around slowly to find the strongest direction."
-            } else {
-                "Hold the phone in front of you and turn slowly: your body blocks the signal, so it's strongest " +
-                    "when you face the device. Distance is only a ballpark; walls and reflections change it a lot."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = Neon.TextDim
-        )
+        if (f.source.kind == SignalKind.WIFI && !f.source.connected) {
+            Spacer(Modifier.height(16.dp))
+            Text("Wi-Fi updates every few seconds", style = MaterialTheme.typography.bodySmall, color = Blackout.TextFaint)
+        }
+        Spacer(Modifier.height(16.dp))
     }
 }
 
 @Composable
 private fun Sparkline(f: SignalsViewModel.FinderState, modifier: Modifier) {
-    val color = Neon.Cyan
     Canvas(modifier) {
-        drawRect(Neon.Line, style = Stroke(1.dp.toPx()))
+        drawLine(Blackout.Line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
         val h = f.history
         if (h.size < 2) return@Canvas
         val end = h.last().timeMs
@@ -521,7 +561,7 @@ private fun Sparkline(f: SignalsViewModel.FinderState, modifier: Modifier) {
             val y = size.height * (1f - Finder.strength(s.rssi.toFloat()))
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
-        drawPath(path, color, style = Stroke(2.dp.toPx()))
+        drawPath(path, Blackout.Text, style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round))
     }
 }
 

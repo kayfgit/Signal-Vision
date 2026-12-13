@@ -5,13 +5,13 @@ package app.signalvision.data
  * The key is the stable string used in map feature properties and filters.
  */
 enum class CameraKind(val key: String, val label: String, val color: Long) {
-    FIXED("fixed", "Fixed camera", 0xFF00F0FF),
-    DOME("dome", "Dome camera", 0xFFB967FF),
-    PTZ("ptz", "PTZ / panning camera", 0xFFFF2A6D),
-    ALPR("alpr", "License-plate reader (ALPR)", 0xFFFCEE0A),
-    SPEED("speed", "Speed / traffic enforcement", 0xFFFF8A00),
-    GUARD("guard", "Guard / staffed post", 0xFF05FFA1),
-    UNKNOWN("camera", "Camera (type unknown)", 0xFF9EEBFF);
+    FIXED("fixed", "Fixed camera", 0xFF5E9EFF),
+    DOME("dome", "Dome camera", 0xFFBF5AF2),
+    PTZ("ptz", "Panning camera", 0xFFFF453A),
+    ALPR("alpr", "Plate reader", 0xFFFFD60A),
+    SPEED("speed", "Speed camera", 0xFFFF9F0A),
+    GUARD("guard", "Guard post", 0xFF30D158),
+    UNKNOWN("camera", "Camera", 0xFF98989D);
 
     companion object {
         fun fromKey(key: String?): CameraKind? = entries.firstOrNull { it.key == key }
@@ -24,7 +24,9 @@ data class Camera(
     val id: String,
     val lat: Double,
     val lon: Double,
-    val tags: Map<String, String>
+    val tags: Map<String, String>,
+    /** From the zoomed-out overview: only the tags needed to draw it (the rest load when you zoom in). */
+    val light: Boolean = false
 ) {
     val kind: CameraKind = TagParser.kind(tags)
 

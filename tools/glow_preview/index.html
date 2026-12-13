@@ -1,0 +1,89 @@
+<!DOCTYPE html><html><body style="margin:0;background:#000">
+<canvas id="c" width="540" height="1170"></canvas>
+<script src="shaders.js"></script>
+<!-- Made-up room for tools/glow_preview/render.js: a shelf with a router, an optional pillar in front. -->
+<script>
+const W=540,H=1170, DW=120, DH=260;
+const gl=document.getElementById('c').getContext('webgl',{preserveDrawingBuffer:true});
+function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
+function prog(v,f){const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,v));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,f));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));return p;}
+// Camera: column-major pose and projection like ARCore's.
+const params=new URLSearchParams(location.search);
+const occluder=params.get('occluder')==='1', noDepth=params.get('nodepth')==='1', wide=params.get('wide')==='1';
+const eye=[0.4,1.45,1.2], target=[-1.3,1.35,-4.0];
+function norm(v){const l=Math.hypot(...v);return v.map(x=>x/l)} function sub(a,b){return a.map((x,i)=>x-b[i])}
+function cross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
+const f=norm(sub(target,eye)), r=norm(cross(f,[0,1,0])), u=cross(r,f);
+const pose=[...r,0,...u,0,...f.map(x=>-x),0,...eye,1];
+const fovy=62*Math.PI/180, aspect=W/H, t=1/Math.tan(fovy/2);
+const proj=[t/aspect,0,0,0, 0,t,0,0, 0.02,-0.01,-1.001,-1, 0,0,-0.1,0];
+// Scene: room interior, a shelf with a router, a pillar (optional occluder).
+const sceneFrag=`precision highp float;
+varying vec2 v_Ndc; uniform mat4 uPose; uniform vec4 uProj; uniform float uDepthPass; uniform float uOcc;
+vec2 box(vec3 o, vec3 d, vec3 lo, vec3 hi){vec3 a=(lo-o)/d, b=(hi-o)/d; vec3 n=min(a,b), x=max(a,b);
+ return vec2(max(max(n.x,n.y),n.z), min(min(x.x,x.y),x.z));}
+void main(){
+ vec3 dv=vec3((v_Ndc.x+uProj.z)/uProj.x,(v_Ndc.y+uProj.w)/uProj.y,-1.0);
+ vec3 o=(uPose*vec4(0,0,0,1)).xyz; vec3 d=(uPose*vec4(dv,0)).xyz;
+ float tBest=1e9; vec3 col=vec3(0); vec3 nrm=vec3(0,1,0);
+ // room: inside of box x -3..3, y 0..2.6, z -5..3
+ vec2 rr=box(o,d,vec3(-3,0,-5),vec3(3,2.6,3)); tBest=rr.y; vec3 p=o+d*tBest;
+ if(p.y<0.01){col=vec3(0.55,0.38,0.22)*(0.85+0.15*step(0.5,fract(p.x*1.5)));nrm=vec3(0,1,0);}
+ else if(p.y>2.59){col=vec3(0.92);nrm=vec3(0,-1,0);}
+ else if(p.z<-4.99){col=vec3(0.82,0.78,0.68);nrm=vec3(0,0,1);
+   // a picture frame
+   if(p.x>0.4&&p.x<1.6&&p.y>1.2&&p.y<2.0) col=vec3(0.2,0.35,0.6);}
+ else {col=vec3(0.78,0.74,0.64);nrm=vec3(-sign(p.x),0,0);}
+ // shelf
+ vec2 s=box(o,d,vec3(-2.6,1.55,-5.0),vec3(-1.2,1.62,-4.6)); if(s.x>0.0&&s.x<s.y&&s.x<tBest){tBest=s.x;col=vec3(0.3,0.2,0.12);nrm=vec3(0,1,0);}
+ // router
+ vec2 rt=box(o,d,vec3(-2.05,1.62,-4.9),vec3(-1.65,1.72,-4.65)); if(rt.x>0.0&&rt.x<rt.y&&rt.x<tBest){tBest=rt.x;col=vec3(0.95);nrm=vec3(0,1,0);}
+ // antennas
+ vec2 a1=box(o,d,vec3(-2.0,1.72,-4.85),vec3(-1.98,1.92,-4.83)); if(a1.x>0.0&&a1.x<a1.y&&a1.x<tBest){tBest=a1.x;col=vec3(0.1);}
+ vec2 a2=box(o,d,vec3(-1.72,1.72,-4.85),vec3(-1.70,1.92,-4.83)); if(a2.x>0.0&&a2.x<a2.y&&a2.x<tBest){tBest=a2.x;col=vec3(0.1);}
+ // sofa
+ vec2 sf=box(o,d,vec3(0.2,0.0,-4.2),vec3(2.6,0.8,-3.3)); if(sf.x>0.0&&sf.x<sf.y&&sf.x<tBest){tBest=sf.x;col=vec3(0.25,0.45,0.35);nrm=vec3(0,0,1);}
+ // occluder: a pillar / person between you and the shelf
+ if(uOcc>0.5){vec2 pl=box(o,d,vec3(-1.25,0.0,-2.3),vec3(-0.75,2.6,-1.9)); if(pl.x>0.0&&pl.x<pl.y&&pl.x<tBest){tBest=pl.x;col=vec3(0.6,0.62,0.66);nrm=vec3(0,0,1);}}
+ if(uDepthPass>0.5){float mm=clamp(floor(tBest*1000.0),0.0,65535.0); float hi=floor(mm/256.0); float lo=mm-hi*256.0; gl_FragColor=vec4(lo/255.0,0,0,hi/255.0); return;}
+ float light=0.55+0.45*max(dot(nrm,normalize(vec3(0.3,0.9,0.4))),0.0);
+ gl_FragColor=vec4(col*light,1);}`;
+const sceneVert=`attribute vec4 a_Position; varying vec2 v_Ndc; void main(){gl_Position=a_Position; v_Ndc=a_Position.xy;}`;
+const quad=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,quad); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+const tc=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,tc); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,0,1,0,0,1,1,1]),gl.STATIC_DRAW);
+function target2(w,h,filter){const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+ for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,filter],[gl.TEXTURE_MAG_FILTER,filter],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v);
+ const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);return {tex,fb};}
+const sp=prog(sceneVert,sceneFrag);
+function drawScene(fb,w,h,depthPass){gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,w,h);gl.useProgram(sp);
+ gl.uniformMatrix4fv(gl.getUniformLocation(sp,'uPose'),false,pose);gl.uniform4f(gl.getUniformLocation(sp,'uProj'),proj[0],proj[5],proj[8],proj[9]);
+ gl.uniform1f(gl.getUniformLocation(sp,'uDepthPass'),depthPass);gl.uniform1f(gl.getUniformLocation(sp,'uOcc'),occluder?1:0);
+ const a=gl.getAttribLocation(sp,'a_Position');gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(a);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);}
+const camT=target2(W,H,gl.LINEAR), depT=target2(DW,DH,gl.NEAREST);
+drawScene(camT.fb,W,H,0); drawScene(depT.fb,DW,DH,1);
+// Heat: the locator's belief around the router (x -1.85, z -4.75), sure or unsure.
+const cell=0.1, x0=-3.0, z0=-5.0, nx=60, nz=80, sd=wide?1.3:0.45, cx=-1.85+(wide?0.6:0.15), cz=-4.75+(wide?0.8:0.2);
+const dens=new Float64Array(nx*nz);
+for(let iz=0;iz<nz;iz++)for(let ix=0;ix<nx;ix++){const x=x0+(ix+.5)*cell,z=z0+(iz+.5)*cell;dens[ix+iz*nx]=Math.exp(-((x-cx)**2+(z-cz)**2)/(2*sd*sd));}
+const sorted=[...dens].sort((a,b)=>b-a), tot=sorted.reduce((a,b)=>a+b,0); let cum=0,t50=sorted[0],t90=sorted[0],f50=false;
+for(const d of sorted){cum+=d; if(!f50&&cum>=.5*tot){t50=d;f50=true} if(cum>=.9*tot){t90=d;break}}
+const ss=(e0,e1,x)=>{if(e1<=e0)return x>=e1?1:0;const t=Math.min(1,Math.max(0,(x-e0)/(e1-e0)));return t*t*(3-2*t)};
+const lv=new Uint8Array(nx*nz); for(let i=0;i<lv.length;i++) lv[i]=Math.round(255*(0.6*ss(t90,t50,dens[i])+0.4*ss(t50,sorted[0],dens[i])));
+const heatTex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,heatTex);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,nx,nz,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,lv);
+for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v);
+// The app's glow shader, unchanged apart from the camera sampler type.
+const gp=prog(GLOW_VERT,GLOW_FRAG);
+gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H);gl.useProgram(gp);
+const U=n=>gl.getUniformLocation(gp,n);
+gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,camT.tex);gl.uniform1i(U('sTexture'),0);
+gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,depT.tex);gl.uniform1i(U('uDepth'),1);
+gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,heatTex);gl.uniform1i(U('uHeat'),2);
+gl.uniform1f(U('uMode'),params.get('plain')==='1'?0:1);gl.uniform1f(U('uHasDepth'),noDepth?0:1);gl.uniform2f(U('uDepthTexel'),1/DW,1/DH);
+gl.uniformMatrix4fv(U('uPose'),false,pose);gl.uniform4f(U('uProj'),proj[0],proj[5],proj[8],proj[9]);
+gl.uniform2f(U('uHeatOrigin'),x0,z0);gl.uniform2f(U('uHeatSize'),nx*cell,nz*cell);gl.uniform2f(U('uHeight'),1.7,0.6);
+const dist=Math.hypot(cx-eye[0],1.7-eye[1],cz-eye[2]); gl.uniform1f(U('uFallbackDepth'),dist);gl.uniform1f(U('uTime'),0.0);
+for(const [n,b] of [['a_Position',quad],['a_TexCoord',tc]]){const a=gl.getAttribLocation(gp,n);gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(a);}
+gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+document.title='done';
+</script></body></html>

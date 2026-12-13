@@ -47,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -68,8 +69,15 @@ import app.signalvision.extras.SdrSpectrum
 import app.signalvision.extras.SdrStatus
 import app.signalvision.extras.UltrasoundMonitor
 import app.signalvision.extras.UwbSupport
-import app.signalvision.ui.theme.HudTitle
-import app.signalvision.ui.theme.Neon
+import app.signalvision.ui.Pill
+import app.signalvision.ui.common.Dot
+import app.signalvision.ui.common.PrimaryButton
+import app.signalvision.ui.common.QuietButton
+import app.signalvision.ui.common.ScreenHeader
+import app.signalvision.ui.common.SectionLabel
+import app.signalvision.ui.common.Segmented
+import app.signalvision.ui.theme.Blackout
+import app.signalvision.ui.theme.Numeric
 import kotlin.math.abs
 
 @Composable
@@ -82,24 +90,15 @@ fun ExtrasScreen(vm: ExtrasViewModel) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Neon.Ink)
+            .background(Blackout.Black)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState())
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("EXTRAS", style = HudTitle, color = Neon.Cyan)
-        Text("Experimental sensors. Each one only listens.", style = MaterialTheme.typography.bodySmall, color = Neon.TextDim)
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            ExtraTool.entries.forEachIndexed { i, t ->
-                SegmentedButton(
-                    selected = tool == t,
-                    onClick = { vm.select(t) },
-                    shape = SegmentedButtonDefaults.itemShape(i, ExtraTool.entries.size),
-                    icon = {}
-                ) { Text(t.label, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-            }
-        }
+        ScreenHeader("Extras", subtitle = "Experimental · listen only")
+        Segmented(ExtraTool.entries, tool, { it.label }, vm::select, Modifier.fillMaxWidth().padding(bottom = 4.dp))
         when (tool) {
             ExtraTool.ULTRASOUND -> UltrasoundPanel(vm)
             ExtraTool.MAGNET -> MagnetPanel(vm)
@@ -114,21 +113,23 @@ private fun Card(content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(Neon.Panel, RoundedCornerShape(14.dp))
-            .border(1.dp, Neon.Line, RoundedCornerShape(14.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .background(Blackout.Surface, RoundedCornerShape(24.dp))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) { content() }
 }
 
 @Composable
-private fun Note(text: String, color: Color = Neon.TextDim) = Text(text, style = MaterialTheme.typography.bodySmall, color = color)
+private fun CardTitle(text: String, color: Color = Blackout.Text) = Text(text, style = MaterialTheme.typography.titleMedium, color = color)
 
-/** Weak → strong for waterfalls: ink, cyan, yellow, magenta. */
+@Composable
+private fun Note(text: String, color: Color = Blackout.TextDim) = Text(text, style = MaterialTheme.typography.bodySmall, color = color)
+
+/** Weak → strong for waterfalls: black, blue, yellow, red. */
 private fun heat(t: Float): Color = when {
-    t < 0.33f -> lerp(Neon.Ink, Neon.Cyan, t / 0.33f)
-    t < 0.66f -> lerp(Neon.Cyan, Neon.Yellow, (t - 0.33f) / 0.33f)
-    else -> lerp(Neon.Yellow, Neon.Magenta, ((t - 0.66f) / 0.34f).coerceAtMost(1f))
+    t < 0.33f -> lerp(Blackout.Black, Blackout.Blue, t / 0.33f)
+    t < 0.66f -> lerp(Blackout.Blue, Color(0xFFFFD60A), (t - 0.33f) / 0.33f)
+    else -> lerp(Color(0xFFFFD60A), Blackout.Red, ((t - 0.66f) / 0.34f).coerceAtMost(1f))
 }
 
 // ---------------------------------------------------------------- ultrasound
@@ -147,26 +148,20 @@ private fun UltrasoundPanel(vm: ExtrasViewModel) {
     val error by vm.usError.collectAsStateWithLifecycle()
 
     Card {
-        Text("ULTRASOUND BEACONS", style = MaterialTheme.typography.labelMedium, color = Neon.Cyan)
-        Note(
-            "Some ads, apps and shops play tones too high to hear (about 18–22 kHz) so phones nearby can pick them up and be tracked. " +
-                "This listens for steady tones in that range."
-        )
+        CardTitle("Ultrasound beacons")
+        Note("Inaudible 18–22 kHz tones used to track phones")
         if (!granted) {
-            Note("Needs the microphone. Sound is analysed on the phone, a fraction of a second at a time, and never recorded or sent.")
-            Button(
-                onClick = { launcher.launch(Manifest.permission.RECORD_AUDIO) },
-                colors = ButtonDefaults.buttonColors(containerColor = Neon.Cyan, contentColor = Neon.Ink)
-            ) { Text("ALLOW MICROPHONE") }
+            Note("Needs the microphone. Never recorded.")
+            PrimaryButton("Allow microphone", { launcher.launch(Manifest.permission.RECORD_AUDIO) })
             return@Card
         }
         error?.let {
-            Note(it, Neon.Magenta)
-            OutlinedButton(onClick = vm::retryUltrasound) { Text("Try again") }
+            Note(it, Blackout.Red)
+            QuietButton("Try again", vm::retryUltrasound)
         }
         val f = frame
         if (f != null) {
-            Canvas(Modifier.fillMaxWidth().height(180.dp).background(Neon.Ink, RoundedCornerShape(8.dp))) {
+            Canvas(Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(14.dp)).background(Blackout.Black)) {
                 val rows = history.size
                 if (rows > 0) {
                     val rowH = size.height / HISTORY_SHOWN
@@ -188,49 +183,46 @@ private fun UltrasoundPanel(vm: ExtrasViewModel) {
                 drawPath(path, Color.White.copy(alpha = 0.8f), style = Stroke(1.5.dp.toPx()))
                 for (t in f.tones) {
                     val x = (t.frequencyHz - f.lowHz) / (f.highHz - f.lowHz) * size.width
-                    drawLine(Neon.Magenta, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
+                    drawLine(Blackout.Red, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
                 }
             }
             Row {
                 Note("%.1f kHz".format(f.lowHz / 1000))
                 Spacer(Modifier.weight(1f))
-                Note("newest at the top")
-                Spacer(Modifier.weight(1f))
                 Note("%.1f kHz".format(f.highHz / 1000))
             }
             if (f.tones.isEmpty()) {
-                Text("Listening · no steady tones right now", style = MaterialTheme.typography.titleSmall, color = Neon.Green)
+                Text("No tones", style = MaterialTheme.typography.titleMedium, color = Blackout.TextDim)
             } else {
                 Text(
-                    "${f.tones.size} STEADY ${if (f.tones.size == 1) "TONE" else "TONES"} NOW",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Neon.Magenta,
-                    fontWeight = FontWeight.Bold
+                    "${f.tones.size} steady ${if (f.tones.size == 1) "tone" else "tones"}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Blackout.Red
                 )
             }
         } else if (error == null) {
-            Note("Starting the microphone…")
+            Note("Starting…")
         }
         if (seen.isNotEmpty()) {
-            Text("HEARD SINCE OPENING", style = MaterialTheme.typography.labelSmall, color = Neon.Cyan)
+            SectionLabel("Heard")
             val now = System.currentTimeMillis()
             seen.take(8).forEach { t ->
-                Text(
-                    "%.2f kHz · +%.0f dB above background · for %ds · last %ds ago".format(
-                        t.frequencyHz / 1000,
-                        t.snrDb,
-                        (t.lastSeenMs - t.firstSeenMs) / 1000,
-                        (now - t.lastSeenMs) / 1000
-                    ),
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Row {
+                    Text(
+                        "%.2f kHz".format(t.frequencyHz / 1000),
+                        style = MaterialTheme.typography.bodyMedium.merge(Numeric),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "+%.0f dB · %ds ago".format(t.snrDb, (now - t.lastSeenMs) / 1000),
+                        style = MaterialTheme.typography.bodySmall.merge(Numeric),
+                        color = Blackout.TextDim
+                    )
+                }
             }
-            TextButton(onClick = vm::clearUltrasound) { Text("Clear") }
+            QuietButton("Clear", vm::clearUltrasound, color = Blackout.TextDim)
         }
-        Note(
-            "A steady tone isn't proof of tracking: some chargers, screens and alarm sensors whine up here too. " +
-                "Many phone microphones also barely hear above 20 kHz, so a quiet result doesn't prove there's nothing."
-        )
+        Note("Chargers and screens can whine here too", Blackout.TextFaint)
     }
 }
 
@@ -244,15 +236,12 @@ private fun MagnetPanel(vm: ExtrasViewModel) {
     val r by vm.magnet.collectAsStateWithLifecycle()
     val history by vm.magnetHistory.collectAsStateWithLifecycle()
     Card {
-        Text("MAGNETIC FIELD · LOW RELIABILITY", style = MaterialTheme.typography.labelMedium, color = Neon.Yellow)
+        CardTitle("Magnetic field")
         if (!MagnetMonitor.available(context)) {
-            Note("This phone has no magnetometer.")
+            Note("No magnetometer on this phone")
             return@Card
         }
-        Note(
-            "Sweep the phone slowly over a spot. Magnets, speakers and motors push the field up; so do steel furniture, rebar " +
-                "and the phone's own case. A spike is a reason to look closer, not a find."
-        )
+        Note("Sweep slowly. Magnets, speakers and metal spike it")
         val reading = r
         if (reading == null) {
             Note("Starting…")
@@ -261,34 +250,38 @@ private fun MagnetPanel(vm: ExtrasViewModel) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 "%.0f".format(reading.microTesla),
-                style = MaterialTheme.typography.displaySmall,
-                color = if (reading.spike) Neon.Magenta else Neon.Cyan
+                style = MaterialTheme.typography.displayMedium.merge(Numeric),
+                fontWeight = FontWeight.Light,
+                color = if (reading.spike) Blackout.Red else Blackout.Text
             )
             Spacer(Modifier.width(6.dp))
-            Text("µT", style = MaterialTheme.typography.titleMedium, color = Neon.TextDim)
+            Text("µT", style = MaterialTheme.typography.titleMedium, color = Blackout.TextDim, modifier = Modifier.padding(bottom = 8.dp))
             Spacer(Modifier.weight(1f))
             Text(
-                "%+.0f µT vs background".format(reading.delta),
-                style = MaterialTheme.typography.titleSmall,
-                color = if (reading.spike) Neon.Magenta else Neon.TextDim
+                "%+.0f".format(reading.delta),
+                style = MaterialTheme.typography.titleMedium.merge(Numeric),
+                color = if (reading.spike) Blackout.Red else Blackout.TextDim,
+                modifier = Modifier.padding(bottom = 8.dp)
             )
         }
-        if (reading.spike) Text("BIG CHANGE HERE", style = MaterialTheme.typography.labelMedium, color = Neon.Magenta)
-        Canvas(Modifier.fillMaxWidth().height(120.dp).background(Neon.Ink, RoundedCornerShape(8.dp))) {
+        Canvas(Modifier.fillMaxWidth().height(120.dp)) {
             if (history.size < 2) return@Canvas
             val lo = minOf(history.min(), reading.baseline - 20f)
             val hi = maxOf(history.max(), reading.baseline + 20f)
             fun y(v: Float) = size.height * (1f - (v - lo) / (hi - lo))
-            drawLine(Neon.TextDim.copy(alpha = 0.5f), Offset(0f, y(reading.baseline)), Offset(size.width, y(reading.baseline)), 1.dp.toPx())
+            drawLine(Blackout.Line, Offset(0f, y(reading.baseline)), Offset(size.width, y(reading.baseline)), 1.dp.toPx())
             val path = Path()
             history.forEachIndexed { i, v ->
                 val x = i * size.width / (history.size - 1)
                 if (i == 0) path.moveTo(x, y(v)) else path.lineTo(x, y(v))
             }
-            drawPath(path, Neon.Cyan, style = Stroke(2.dp.toPx()))
+            drawPath(path, if (reading.spike) Blackout.Red else Blackout.Text, style = Stroke(1.5.dp.toPx()))
         }
-        Note("Earth's own field is about 25–65 µT depending on where you are. The grey line is the background.")
-        OutlinedButton(onClick = vm::resetMagnet) { Text("Reset background") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Note("Earth: 25–65 µT", Blackout.TextFaint)
+            Spacer(Modifier.weight(1f))
+            QuietButton("Reset", vm::resetMagnet, color = Blackout.TextDim)
+        }
     }
 }
 
@@ -297,23 +290,20 @@ private fun MagnetPanel(vm: ExtrasViewModel) {
 @Composable
 private fun UwbPanel() {
     val context = LocalContext.current
-    val has = remember { UwbSupport.has(context) }
+    UwbCard(remember { UwbSupport.has(context) })
+}
+
+@Composable
+internal fun UwbCard(has: Boolean) {
     Card {
-        Text("ULTRA-WIDEBAND (UWB)", style = MaterialTheme.typography.labelMedium, color = Neon.Cyan)
-        Text(
-            if (has) "This phone has UWB." else "This phone doesn't have UWB.",
-            style = MaterialTheme.typography.titleMedium,
-            color = if (has) Neon.Green else Neon.TextDim
-        )
-        Note(
-            "UWB measures distance and direction to a device very precisely, but Android only lets apps range with a device " +
-                "that has been paired and agreed to it (a tracker's own app, a car key). So no app can scan for unknown UWB " +
-                "devices around you, and this one doesn't try."
-        )
-        Note(
-            "Item trackers (AirTag, SmartTag, Tile) also send Bluetooth, which you can see in the Signals tab. Android's own " +
-                "\"unknown tracker alerts\" (Settings › Safety & emergency) can warn you if one travels with you."
-        )
+        CardTitle("Ultra-wideband")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Dot(if (has) Blackout.Green else Blackout.TextFaint)
+            Spacer(Modifier.width(10.dp))
+            Text(if (has) "This phone has UWB" else "No UWB on this phone", style = MaterialTheme.typography.bodyLarge)
+        }
+        Note("Android only ranges with paired devices, so unknown UWB devices can't be scanned.")
+        Note("Trackers also send Bluetooth: see Signals, or Android's unknown tracker alerts.", Blackout.TextFaint)
     }
 }
 
@@ -326,15 +316,15 @@ private val presets = listOf(
         "Aircraft · 1090",
         SdrClient.ADSB_HZ,
         SdrMode.ADSB,
-        "ADS-B: aircraft broadcast their callsign, altitude and position in the clear."
+        "Aircraft callsign, altitude and position"
     ),
-    Preset("433.92 MHz", 433_920_000L, SdrMode.SPECTRUM, "Remotes, doorbells, weather and tyre sensors, cheap alarms: short bursts."),
-    Preset("868 MHz", 868_000_000L, SdrMode.SPECTRUM, "Europe: LoRa, smart meters, alarm systems. LoRa shows as wide sweeping bursts."),
+    Preset("433.92 MHz", 433_920_000L, SdrMode.SPECTRUM, "Remotes, doorbells, sensors"),
+    Preset("868 MHz", 868_000_000L, SdrMode.SPECTRUM, "Europe: LoRa, smart meters, alarms"),
     Preset(
         "915 MHz",
         915_000_000L,
         SdrMode.SPECTRUM,
-        "Americas/Australia: LoRa, ISM sensors. Brazil's LoRa band is also here (915–928 MHz)."
+        "Americas, Australia: LoRa, sensors"
     )
 )
 
@@ -377,57 +367,60 @@ private fun SdrPanel(vm: ExtrasViewModel) {
     }
 
     Card {
-        Text("SOFTWARE-DEFINED RADIO", style = MaterialTheme.typography.labelMedium, color = Neon.Cyan)
-        Note(
-            "With an RTL-SDR USB dongle on a USB-OTG cable and the free \"SDR driver\" app, this receives radio from 24 MHz to " +
-                "1.7 GHz. Receive only: an RTL-SDR can't transmit."
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            presets.forEachIndexed { i, p ->
-                FilterChip(selected = i == presetIndex, onClick = { presetIndex = i }, label = { Text(p.label) })
-            }
+        CardTitle("Software-defined radio")
+        Note("RTL-SDR dongle over USB-OTG · 24 MHz–1.7 GHz · receive only")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            presets.forEachIndexed { i, p -> Pill(p.label, i == presetIndex) { presetIndex = i } }
         }
         Note(preset.note)
         if (preset.mode == SdrMode.SPECTRUM) {
             OutlinedTextField(
                 customMhz,
                 { customMhz = it },
-                label = { Text("Or another frequency, MHz (optional)") },
+                label = { Text("Other frequency, MHz") },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             )
         }
         val connected = status is SdrStatus.Connected
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (connected || status == SdrStatus.Connecting) {
-                Button(
-                    onClick = vm::disconnectSdr,
-                    colors = ButtonDefaults.buttonColors(containerColor = Neon.Magenta, contentColor = Neon.Ink)
-                ) { Text("Stop") }
-                if (connected && preset.mode == SdrMode.SPECTRUM) {
-                    OutlinedButton(onClick = { vm.sdr.tune(frequency()) }) { Text("Tune") }
-                }
+                PrimaryButton("Stop", vm::disconnectSdr, color = Blackout.Red)
+                if (connected && preset.mode == SdrMode.SPECTRUM) QuietButton("Tune", { vm.sdr.tune(frequency()) })
             } else {
-                Button(onClick = ::startDriver, colors = ButtonDefaults.buttonColors(containerColor = Neon.Cyan, contentColor = Neon.Ink)) {
-                    Text("Start (USB dongle)")
-                }
-                TextButton(onClick = { showNetwork = !showNetwork }) { Text("rtl_tcp on network") }
+                PrimaryButton("Start", ::startDriver)
+                QuietButton("Network", { showNetwork = !showNetwork }, color = Blackout.TextDim)
             }
         }
         if (showNetwork && !connected) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(host, { host = it }, label = { Text("Host") }, singleLine = true, modifier = Modifier.weight(2f))
-                OutlinedTextField(port, { port = it }, label = { Text("Port") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(
+                    host,
+                    { host = it },
+                    label = { Text("rtl_tcp host") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.weight(2f)
+                )
+                OutlinedTextField(
+                    port,
+                    { port = it },
+                    label = { Text("Port") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.weight(1f)
+                )
             }
-            OutlinedButton(
-                onClick = { vm.connectSdr(host.trim(), port.toIntOrNull() ?: RtlTcp.DEFAULT_PORT, preset.mode, frequency()) },
+            QuietButton(
+                "Connect",
+                { vm.connectSdr(host.trim(), port.toIntOrNull() ?: RtlTcp.DEFAULT_PORT, preset.mode, frequency()) },
                 enabled = host.isNotBlank()
-            ) { Text("Connect") }
-            Note("For rtl_tcp running on a computer or Raspberry Pi on your own network (e.g. rtl_tcp -a 0.0.0.0).")
+            )
         }
         if (needsDriver) {
-            Note("The \"SDR driver\" app isn't installed. It talks to the USB dongle for this app.", Neon.Yellow)
-            OutlinedButton(onClick = {
+            Note("Needs the free \"SDR driver\" app", Blackout.Amber)
+            QuietButton("Get SDR driver", {
                 val market = Intent(Intent.ACTION_VIEW, "market://details?id=${RtlTcp.DRIVER_PACKAGE}".toUri())
                 val web = Intent(Intent.ACTION_VIEW, "https://play.google.com/store/apps/details?id=${RtlTcp.DRIVER_PACKAGE}".toUri())
                 try {
@@ -435,7 +428,7 @@ private fun SdrPanel(vm: ExtrasViewModel) {
                 } catch (_: ActivityNotFoundException) {
                     runCatching { context.startActivity(web) }
                 }
-            }) { Text("Get SDR driver") }
+            })
         }
         Text(
             when (val s = status) {
@@ -444,11 +437,11 @@ private fun SdrPanel(vm: ExtrasViewModel) {
                 is SdrStatus.Connected -> "Receiving · ${s.tuner}"
                 is SdrStatus.Failed -> s.message
             },
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = when (status) {
-                is SdrStatus.Connected -> Neon.Green
-                is SdrStatus.Failed -> Neon.Magenta
-                else -> Neon.TextDim
+                is SdrStatus.Connected -> Blackout.Green
+                is SdrStatus.Failed -> Blackout.Red
+                else -> Blackout.TextDim
             }
         )
     }
@@ -459,12 +452,8 @@ private fun SdrPanel(vm: ExtrasViewModel) {
 @Composable
 private fun SpectrumCard(s: SdrSpectrum) {
     Card {
-        Text(
-            "SPECTRUM · %.3f MHz ± %.1f MHz".format(s.centerHz / 1e6, s.sampleRate / 2e6),
-            style = MaterialTheme.typography.labelMedium,
-            color = Neon.Cyan
-        )
-        Canvas(Modifier.fillMaxWidth().height(160.dp).background(Neon.Ink, RoundedCornerShape(8.dp))) {
+        CardTitle("%.3f MHz".format(s.centerHz / 1e6))
+        Canvas(Modifier.fillMaxWidth().height(160.dp)) {
             val sorted = s.db.sortedArray()
             val floor = sorted[sorted.size / 4]
             val path = Path()
@@ -473,8 +462,8 @@ private fun SpectrumCard(s: SdrSpectrum) {
                 val y = size.height * (1f - ((db - floor + 5f) / 45f).coerceIn(0f, 1f))
                 if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
-            drawPath(path, Neon.Cyan, style = Stroke(1.5.dp.toPx()))
-            drawLine(Neon.TextDim.copy(alpha = 0.4f), Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), 1.dp.toPx())
+            drawLine(Blackout.Line, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), 1.dp.toPx())
+            drawPath(path, Blackout.Text, style = Stroke(1.5.dp.toPx()))
         }
         Row {
             Note("%.2f".format((s.centerHz - s.sampleRate / 2) / 1e6))
@@ -483,19 +472,16 @@ private fun SpectrumCard(s: SdrSpectrum) {
             Spacer(Modifier.weight(1f))
             Note("%.2f".format((s.centerHz + s.sampleRate / 2) / 1e6))
         }
-        Note("The spike in the middle is usually the dongle itself (DC offset), not a signal.")
+        Note("The centre spike is the dongle itself", Blackout.TextFaint)
     }
 }
 
 @Composable
 private fun AircraftCard(list: List<Aircraft>, frames: Int) {
     Card {
-        Text("AIRCRAFT · ${list.size} heard · $frames messages", style = MaterialTheme.typography.labelMedium, color = Neon.Cyan)
-        if (list.isEmpty()) {
-            Note(
-                "Listening on 1090 MHz. Aircraft show up within a minute if any are in range; a window or outdoors helps a lot, and the dongle's small antenna reaches tens of km at best."
-            )
-        }
+        CardTitle("Aircraft")
+        Note("${list.size} heard · $frames messages")
+        if (list.isEmpty()) Note("Listening on 1090 MHz. A window helps", Blackout.TextFaint)
         val now = System.currentTimeMillis()
         list.take(30).forEach { a ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -508,19 +494,13 @@ private fun AircraftCard(list: List<Aircraft>, frames: Int) {
                             if (a.lat != null && a.lon != null) "%.3f, %.3f".format(a.lat, a.lon) else null
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
-                        color = Neon.TextDim
+                        color = Blackout.TextDim
                     )
                 }
                 Text(
                     "${(now - a.lastSeenMs) / 1000}s",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (abs(now - a.lastSeenMs) <
-                        10_000
-                    ) {
-                        Neon.Green
-                    } else {
-                        Neon.TextDim
-                    }
+                    color = if (abs(now - a.lastSeenMs) < 10_000) Blackout.Green else Blackout.TextDim
                 )
             }
         }

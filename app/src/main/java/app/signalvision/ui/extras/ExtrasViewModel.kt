@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
-enum class ExtraTool(val label: String) { ULTRASOUND("ULTRASOUND"), MAGNET("MAGNET"), UWB("UWB"), SDR("SDR") }
+enum class ExtraTool(val label: String) { ULTRASOUND("Ultrasound"), MAGNET("Magnet"), UWB("UWB"), SDR("Radio") }
 
 /** The Extras tab: microphone ultrasound, magnetometer, UWB status and the RTL-SDR receiver. */
 class ExtrasViewModel(app: Application) : AndroidViewModel(app) {

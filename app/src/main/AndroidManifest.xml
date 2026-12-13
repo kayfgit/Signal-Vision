@@ -16,11 +16,18 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" tools:targetApi="s" />
+    <!-- Wi-Fi round-trip-time ranging (Locate): measures the distance to access points that support it. -->
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" tools:targetApi="tiramisu" />
+    <uses-feature android:name="android.hardware.wifi.rtt" android:required="false" />
 
     <!-- Signal recording: keeps logging (signals + GPS, stored on the phone only) while the screen is off. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Tracker Guard: a short tracker-only Bluetooth scan and one location fix about every 15 minutes, while the app
+         is closed. Needs location "all the time"; positions stay on the phone. Persisted jobs need the boot permission. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -57,6 +64,10 @@
             android:name=".log.RecorderService"
             android:exported="false"
             android:foregroundServiceType="location" />
+        <service
+            android:name=".log.TrackerGuardJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
+    alias(libs.plugins.paparazzi)
 }
 
 // App signing key. It stays out of git: the keystore is keystore/signalvision.jks (gitignored) and its password is
@@ -34,8 +35,8 @@ android {
         applicationId = "app.signalvision"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.10.0"
+        versionCode = 23
+        versionName = "0.19.0"
         // Real phones are ARM. Dropping x86/x86_64 halves the APK (MapLibre's native lib is ~13 MB per ABI).
         // Add "x86_64" here to run on an emulator.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

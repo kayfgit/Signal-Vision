@@ -14,6 +14,7 @@ import app.signalvision.data.CameraDraft
 import app.signalvision.data.CameraFetcher
 import app.signalvision.data.CameraKind
 import app.signalvision.data.CameraRepository
+import app.signalvision.data.CountGrid
 import app.signalvision.data.Geo
 import app.signalvision.data.LocationTracker
 import app.signalvision.data.OverpassEndpoint
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -52,6 +54,9 @@ sealed interface ScanStatus {
     data object Idle : ScanStatus
     data object Scanning : ScanStatus
     data object ZoomIn : ScanStatus
+
+    /** Zoomed out over more cameras than the map loads at once: numbered bubbles show about [estimate]. */
+    data class Counted(val estimate: Long) : ScanStatus
     data class Error(val message: String) : ScanStatus
 }
 
@@ -73,14 +78,16 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
         .callTimeout(35, TimeUnit.SECONDS)
         .build()
 
+    private val qlever = QLeverEndpoint(http, userAgent = USER_AGENT)
+
     private val repository = CameraRepository(
         // QLever first: separate infrastructure from Overpass and answered reliably in testing,
         // while both public Overpass servers were failing. Overpass stays as the fallback.
-        CameraFetcher(
-            listOf(QLeverEndpoint(http, userAgent = USER_AGENT)) +
-                OverpassEndpoint.DEFAULT_URLS.map { OverpassEndpoint(http, it, USER_AGENT) }
-        ),
-        File(app.filesDir, "camera_cache.json")
+        CameraFetcher(listOf(qlever) + OverpassEndpoint.DEFAULT_URLS.map { OverpassEndpoint(http, it, USER_AGENT) }),
+        File(app.filesDir, "camera_cache.json"),
+        // Zoomed out: only QLever can answer for a whole country in a second or two.
+        overview = qlever,
+        overviewFile = File(app.filesDir, "camera_overview.json")
     )
 
     val locationTracker = LocationTracker(app)
@@ -128,6 +135,11 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
         if (vp == null) 0 else list.count { vp.contains(it.lat, it.lon) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
+    /** Count squares whose cameras aren't loaded: the map draws them as numbered bubbles. */
+    val countCells: StateFlow<List<CountGrid.Cell>> = combine(repository.counts, repository.loadedRegions) { grid, loaded ->
+        grid?.cells()?.filter { CameraRepository.regionKey(it.lat, it.lon) !in loaded }.orEmpty()
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val selected: StateFlow<Camera?> = combine(allCameras, selectedId) { all, id ->
         id?.let { all[it] }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -174,8 +186,10 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
         scanJob = viewModelScope.launch {
             delay(debounceMs)
             if (zoom < MIN_SCAN_ZOOM) {
-                loadSeq++
-                _status.value = if (repository.isCovered(bbox)) ScanStatus.Idle else ScanStatus.ZoomIn
+                val seq = ++loadSeq
+                // Zoomed out: counts for the world, and every camera where there aren't too many.
+                if (!repository.isOverviewCovered(bbox)) _status.value = ScanStatus.Scanning
+                viewModelScope.launch { loadOverview(bbox, force, seq) }
                 return@launch
             }
             val seq = ++loadSeq
@@ -186,6 +200,22 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var loadSeq = 0
+
+    private suspend fun loadOverview(bbox: BBox, force: Boolean, seq: Int) {
+        val result = when (val r = repository.ensureOverview(bbox, force)) {
+            is CameraRepository.OverviewResult.TooMany -> ScanStatus.Counted(r.estimate)
+
+            // Say so when it failed (tap to retry), rather than going quiet.
+            is CameraRepository.OverviewResult.Unavailable -> when {
+                repository.isCovered(bbox) -> ScanStatus.Idle
+                r.message != null -> ScanStatus.Error(r.message)
+                else -> ScanStatus.ZoomIn
+            }
+
+            else -> ScanStatus.Idle
+        }
+        if (seq == loadSeq) _status.value = result
+    }
 
     private suspend fun load(bbox: BBox, force: Boolean, seq: Int) {
         val result = try {

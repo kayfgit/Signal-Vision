@@ -6,6 +6,7 @@ import app.signalvision.data.BleScanner
 import app.signalvision.data.WifiScanner
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,7 +23,22 @@ class SignalHub private constructor(context: Context) {
         app.assets.open("vendors.tsv").bufferedReader().use { VendorDb.parse(it.readText()) }
     }.getOrDefault(VendorDb.EMPTY)
 
-    val store = SignalStore(vendors)
+    private val makers = runCatching {
+        app.assets.open("bt_makers.tsv").bufferedReader().use { Makers.parse(it.readText()) }
+    }.getOrDefault(Makers.EMPTY)
+
+    /** 54k MAC prefixes: read in the background so the first screen isn't held up. */
+    @Volatile private var macMakers = MacMakers.EMPTY
+
+    val store = SignalStore(vendors, makers) { macMakers }
+
+    init {
+        thread(isDaemon = true, name = "mac-makers") {
+            macMakers = runCatching {
+                app.assets.open("mac_makers.tsv").bufferedReader().use { MacMakers.parse(it.readText()) }
+            }.getOrDefault(MacMakers.EMPTY)
+        }
+    }
 
     private val listeners = CopyOnWriteArrayList<(Observation) -> Unit>()
     private val wifi = WifiScanner(
