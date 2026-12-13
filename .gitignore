@@ -12,3 +12,5 @@ captures/
 # Secrets (see CLAUDE.md)
 .env
 .env.*
+*.jks
+*.keystore
