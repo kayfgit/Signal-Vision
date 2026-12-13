@@ -131,7 +131,7 @@ class RecorderService : Service() {
             while (isActive) {
                 delay(FLUSH_MS)
                 flush()
-                TrackerAlerts.refresh(SystemClock.elapsedRealtime())
+                TrackerAlerts.refresh()
                 val gps = SampleGate().fixUsable(fix(location.location.value), SystemClock.elapsedRealtime())
                 val (total, signals) = synchronized(recorder) { recorder.total to recorder.signals }
                 Recording.mutable.value = Recording.State(true, started, total, signals, gps)
@@ -153,6 +153,7 @@ class RecorderService : Service() {
             location.stop()
             // Write what's left before going.
             runBlocking { flush() }
+            TrackerAlerts.flush(this)
         }
         running = false
         scope.cancel()
