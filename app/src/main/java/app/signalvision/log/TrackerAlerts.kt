@@ -74,6 +74,10 @@ object TrackerAlerts {
         context.getSystemService(NotificationManager::class.java)?.cancel(notificationId(id))
     }
 
+    /** Whether you said [id] is yours ("It's mine"). */
+    fun isMine(context: Context, id: String): Boolean =
+        id in context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY_IGNORED, emptySet()).orEmpty()
+
     private fun load(context: Context) {
         if (loaded) return
         loaded = true
